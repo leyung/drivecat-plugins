@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>网盘文件自动清理</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- ====== 顶部功能页签 ====== -->
+    <div class="top-tabs">
+      <button type="button" class="tab-btn active" data-tab="manual" onclick="App.switchTab('manual')">手动清理</button>
+      <button type="button" class="tab-btn" data-tab="tasks" onclick="App.switchTab('tasks')">定时任务</button>
+      <button type="button" class="tab-btn" data-tab="history" onclick="App.switchTab('history')">清理历史</button>
+    </div>
+
+    <!-- ====== Tab 1: 手动清理向导 ====== -->
+    <div id="tab-manual" class="tab-panel active">
+      <div class="steps-bar">
+        <div class="step active" data-step="1" onclick="App.onStepBarClick(1)"><span class="step-num">1</span> 选择目录</div>
+        <div class="step-line"></div>
+        <div class="step" data-step="2" onclick="App.onStepBarClick(2)"><span class="step-num">2</span> 配置规则</div>
+        <div class="step-line"></div>
+        <div class="step" data-step="3" onclick="App.onStepBarClick(3)"><span class="step-num">3</span> 预览与清理</div>
+      </div>
+
+      <!-- ====== Step 1: 选择目标网盘与目录 ====== -->
+      <div id="step-1" class="step-panel active">
+        <div class="panel-header">
+          <h2>选择清理目标目录</h2>
+          <p class="hint">选择网盘与要遍历清理的目录；可勾选多个子目录，不勾选时默认扫描当前所在目录</p>
+        </div>
+
+        <div class="control-group">
+          <label for="drive-select">网盘</label>
+          <select id="drive-select"><option value="">加载中...</option></select>
+        </div>
+
+        <div class="breadcrumb" id="breadcrumb">
+          <span class="crumb" data-id="0">根目录</span>
+        </div>
+
+        <div class="file-list" id="file-list">
+          <div class="status-msg">请先选择网盘</div>
+        </div>
+
+        <div class="warning-banner" id="root-warning" style="display:none">
+          ⚠ 当前目标包含网盘根目录（/），递归清理将覆盖整个网盘！建议先进入具体影视目录再进行清理。
+        </div>
+
+        <div class="selection-info" id="selection-info" style="display:none">
+          <span id="selection-text"></span>
+          <button type="button" class="btn-link" onclick="App.clearSelection()">清除勾选</button>
+        </div>
+
+        <div class="step-actions">
+          <div></div>
+          <button type="button" class="btn btn-primary" id="btn-step1-next" onclick="App.goStep(2)">下一步 →</button>
+        </div>
+      </div>
+
+      <!-- ====== Step 2: 配置清理规则 ====== -->
+      <div id="step-2" class="step-panel">
+        <div class="panel-header">
+          <h2>配置清理规则</h2>
+          <p class="hint" id="step2-scope"></p>
+        </div>
+
+        <!-- 模板栏 -->
+        <div class="template-bar">
+          <select id="template-select"><option value="">— 选择规则模板 —</option></select>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="App.loadTemplate()">加载</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-update-template" onclick="App.updateTemplate()" disabled>更新模板</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="App.saveTemplate()">另存为</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="App.deleteTemplate()">删除</button>
+        </div>
+        <p class="hint template-current" id="template-current" style="display:none"></p>
+
+        <!-- 快捷预设 -->
+        <div class="section-label">快捷预设</div>
+        <div class="presets-bar" id="presets-bar"></div>
+
+        <!-- 规则配置卡片 -->
+        <div class="rule-card">
+          <div class="section-label">匹配模式</div>
+          <div class="mode-cards">
+            <button type="button" class="mode-card active" data-mode="keep_only" onclick="App.setRuleMode('keep_only')">
+              <strong>白名单模式（仅保留）</strong>
+              <span>仅保留指定类型与大小的文件，其余全部删除</span>
+            </button>
+            <button type="button" class="mode-card" data-mode="delete_matched" onclick="App.setRuleMode('delete_matched')">
+              <strong>黑名单模式（按条件删）</strong>
+              <span>仅删除命中指定扩展名或大小条件的文件</span>
+            </button>
+          </div>
+
+          <!-- 白名单模式参数 -->
+          <div id="keep-mode-fields">
+            <div class="rule-field">
+              <label for="keep-extensions">保留文件扩展名（逗号或空格分隔，不含点号）</label>
+              <input type="text" id="keep-extensions" placeholder="mp4, mkv, avi, mov, wmv...">
+              <div class="ext-quick-bar">
+                <button type="button" class="chip-btn" onclick="App.applyKeepVideoOnly()">重置为常见视频</button>
+                <button type="button" class="chip-btn" onclick="App.appendKeepSubtitles()">+ 加入常见字幕</button>
+                <button type="button" class="chip-btn" onclick="App.clearInput('keep-extensions')">清空</button>
+              </div>
+            </div>
+
+            <div class="rule-field">
+              <label for="exempt-extensions-keep">免体积限制豁免类型（如字幕文件：不受最小保留体积限制）</label>
+              <input type="text" id="exempt-extensions-keep" placeholder="可选，如: srt, ass, ssa, sub, idx, sup">
+              <div class="ext-quick-bar">
+                <button type="button" class="chip-btn" onclick="App.fillExemptSubtitles('exempt-extensions-keep')">+ 常用字幕</button>
+                <button type="button" class="chip-btn" onclick="App.clearInput('exempt-extensions-keep')">清空</button>
+              </div>
+            </div>
+
+            <div class="rule-row">
+              <div class="rule-field">
+                <label for="min-keep-size-val">最小保留体积（低于此值的白名单文件也会删除，0 表示不限）</label>
+                <div class="size-input-group">
+                  <input type="number" id="min-keep-size-val" min="0" value="0">
+                  <select id="min-keep-size-unit">
+                    <option value="1024">KB</option>
+                    <option value="1048576" selected>MB</option>
+                    <option value="1073741824">GB</option>
+                  </select>
+                </div>
+                <div class="ext-quick-bar">
+                  <button type="button" class="chip-btn" onclick="App.setSizePreset('min-keep-size', 0, 1048576)">不限</button>
+                  <button type="button" class="chip-btn" onclick="App.setSizePreset('min-keep-size', 10, 1048576)">10 MB</button>
+                  <button type="button" class="chip-btn" onclick="App.setSizePreset('min-keep-size', 50, 1048576)">50 MB</button>
+                  <button type="button" class="chip-btn" onclick="App.setSizePreset('min-keep-size', 100, 1048576)">100 MB</button>
+                  <button type="button" class="chip-btn" onclick="App.setSizePreset('min-keep-size', 200, 1048576)">200 MB</button>
+                </div>
+              </div>
+              <div class="rule-field">
+                <label for="max-keep-size-val">最大保留体积（0 表示不限）</label>
+                <div class="size-input-group">
+                  <input type="number" id="max-keep-size-val" min="0" value="0">
+                  <select id="max-keep-size-unit">
+                    <option value="1024">KB</option>
+                    <option value="1048576" selected>MB</option>
+                    <option value="1073741824">GB</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 黑名单模式参数 -->
+          <div id="delete-mode-fields" style="display:none">
+            <div class="rule-field">
+              <label for="delete-extensions">待删除文件扩展名（逗号或空格分隔）</label>
+              <input type="text" id="delete-extensions" placeholder="jpg, png, nfo, txt, url, torrent...">
+              <div class="ext-quick-bar">
+                <button type="button" class="chip-btn" onclick="App.appendDeleteImages()">+ 常见图片</button>
+                <button type="button" class="chip-btn" onclick="App.appendDeleteJunk()">+ NFO/文档/杂项</button>
+                <button type="button" class="chip-btn" onclick="App.clearInput('delete-extensions')">清空</button>
+              </div>
+            </div>
+
+            <div class="rule-row">
+              <div class="rule-field">
+                <label for="del-smaller-val">删除小于此体积的文件（0 表示不启用）</label>
+                <div class="size-input-group">
+                  <input type="number" id="del-smaller-val" min="0" value="0">
+                  <select id="del-smaller-unit">
+                    <option value="1024">KB</option>
+                    <option value="1048576" selected>MB</option>
+                    <option value="1073741824">GB</option>
+                  </select>
+                </div>
+              </div>
+              <div class="rule-field">
+                <label for="del-larger-val">删除大于此体积的文件（0 表示不启用）</label>
+                <div class="size-input-group">
+                  <input type="number" id="del-larger-val" min="0" value="0">
+                  <select id="del-larger-unit">
+                    <option value="1024">KB</option>
+                    <option value="1048576" selected>MB</option>
+                    <option value="1073741824">GB</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="rule-row">
+              <div class="rule-field">
+                <label for="match-logic">多条件组合逻辑</label>
+                <select id="match-logic">
+                  <option value="any">命中任一条件即删除 (OR)</option>
+                  <option value="all">同时满足所有已填条件才删除 (AND)</option>
+                </select>
+              </div>
+              <div class="rule-field">
+                <label for="exempt-extensions-del">豁免保护类型（优先保留，绝不删除）</label>
+                <input type="text" id="exempt-extensions-del" placeholder="mp4, mkv, srt, ass...">
+              </div>
+            </div>
+
+            <label class="switch">
+              <input type="checkbox" id="delete-no-extension">
+              <span>同时删除无扩展名文件</span>
+            </label>
+          </div>
+
+          <!-- 通用目录遍历开关 -->
+          <div class="switch-row">
+            <label class="switch">
+              <input type="checkbox" id="rule-recursive" checked>
+              <span>递归遍历所有子目录</span>
+            </label>
+            <label class="switch">
+              <input type="checkbox" id="rule-delete-empty-dirs">
+              <span>清理后自动删除空子目录（绝不删目标根目录）</span>
+            </label>
+          </div>
+
+          <details class="advanced-details">
+            <summary>高级规则与扫描参数</summary>
+            <div class="rule-row">
+              <div class="rule-field">
+                <label for="protect-patterns">保护文件名通配符（最高优先级保留，逗号分隔）</label>
+                <input type="text" id="protect-patterns" placeholder="例: *特典*, *SP*, *.important">
+              </div>
+              <div class="rule-field">
+                <label for="force-delete-patterns">强制删除文件名通配符（逗号分隔）</label>
+                <input type="text" id="force-delete-patterns" placeholder="例: *sample*, *宣传*, *广告*">
+              </div>
+            </div>
+            <div class="rule-row">
+              <div class="rule-field">
+                <label for="max-depth">最大递归深度</label>
+                <input type="number" id="max-depth" min="0" max="100" value="20">
+              </div>
+              <div class="rule-field">
+                <label for="scan-concurrency">扫描并发数</label>
+                <input type="number" id="scan-concurrency" min="1" max="20" value="3">
+              </div>
+              <div class="rule-field">
+                <label for="scan-pause-ms">扫描间隔 (ms)</label>
+                <input type="number" id="scan-pause-ms" min="0" max="60000" step="50" value="150">
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div class="step-actions">
+          <button type="button" class="btn btn-secondary" onclick="App.goStep(1)">← 上一步</button>
+          <div class="step-actions-right">
+            <button type="button" class="btn btn-secondary" id="btn-save-as-task" onclick="App.openTaskModalFromWizard()">⏱ 存为定时任务</button>
+            <button type="button" class="btn btn-primary" id="btn-start-scan" onclick="App.goStep(3)">🔍 开始扫描预览 →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ====== Step 3: 扫描预览与流式清理 ====== -->
+      <div id="step-3" class="step-panel">
+        <div class="panel-header">
+          <h2>扫描预览与确认清理</h2>
+          <p class="hint" id="step3-scope"></p>
+        </div>
+
+        <div class="scan-progress-box">
+          <span id="scan-status-text">准备扫描...</span>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-rescan" onclick="App.startScan()">↻ 重新扫描</button>
+        </div>
+
+        <div class="summary-grid" id="summary-grid">
+          <div class="summary-card">
+            <span class="summary-label">已扫描文件</span>
+            <strong class="summary-value" id="stat-scanned">0</strong>
+          </div>
+          <div class="summary-card">
+            <span class="summary-label">将保留</span>
+            <strong class="summary-value ok" id="stat-kept">0</strong>
+          </div>
+          <div class="summary-card">
+            <span class="summary-label">待删除（已勾选）</span>
+            <strong class="summary-value danger" id="stat-matched">0</strong>
+          </div>
+          <div class="summary-card">
+            <span class="summary-label">待删空子目录</span>
+            <strong class="summary-value" id="stat-empty-dirs">0</strong>
+          </div>
+        </div>
+
+        <div class="ext-filter-bar" id="ext-filter-bar"></div>
+
+        <div class="preview-toolbar">
+          <div class="view-tabs" id="preview-view-tabs">
+            <button type="button" class="view-tab active" data-view="matched" onclick="App.setPreviewView('matched')">待删除文件</button>
+            <button type="button" class="view-tab" data-view="kept" onclick="App.setPreviewView('kept')">保留样本</button>
+            <button type="button" class="view-tab" data-view="dirs" onclick="App.setPreviewView('dirs')">空子目录</button>
+            <button type="button" class="view-tab" data-view="errors" onclick="App.setPreviewView('errors')">扫描异常</button>
+          </div>
+          <div class="toolbar-right">
+            <input type="text" id="preview-search" placeholder="搜索文件名或路径..." oninput="App.renderPreviewList()">
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-toggle-select-all" onclick="App.toggleSelectAllMatched()">全选/取消</button>
+          </div>
+        </div>
+
+        <div class="preview-list-area" id="preview-list-area">
+          <div class="status-msg">等待扫描结果...</div>
+        </div>
+
+        <div class="flow-control-row">
+          <div class="control-group inline">
+            <label for="exec-concurrency">删除并发数</label>
+            <input type="number" id="exec-concurrency" value="3" min="1" max="20">
+            <span class="hint">同时执行的删除请求数</span>
+          </div>
+          <div class="control-group inline">
+            <label for="exec-pause-ms">间隔暂停 (ms)</label>
+            <input type="number" id="exec-pause-ms" value="500" min="0" max="60000" step="100">
+            <span class="hint">每完成一个删除后的等待时长，避免触发网盘限流</span>
+          </div>
+        </div>
+
+        <div class="progress-section" id="progress-section" style="display:none">
+          <div class="progress-bar-track">
+            <div class="progress-bar-fill" id="progress-fill" style="width:0%"></div>
+          </div>
+          <div class="progress-stats" id="progress-stats">0 / 0</div>
+          <div class="run-summary" id="run-summary" style="display:none"></div>
+          <div class="progress-log" id="progress-log"></div>
+        </div>
+
+        <div class="step-actions">
+          <button type="button" class="btn btn-secondary" id="btn-back-2" onclick="App.goStep(2)">← 上一步</button>
+          <button type="button" class="btn btn-danger" id="btn-execute" onclick="App.confirmExecute()" disabled>🗑 确认执行清理</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ====== Tab 2: 定时自动清理 ====== -->
+    <div id="tab-tasks" class="tab-panel">
+      <div class="tab-header">
+        <div>
+          <h2>定时自动清理任务</h2>
+          <p class="hint">后台每分钟检查到期任务；建议新任务先开启「模拟试跑 (Dry-Run)」确认命中清单无误后再切换为正式删除</p>
+        </div>
+        <div class="tab-header-actions">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="App.loadTasks()">刷新</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-new-task" onclick="App.openTaskModal()">+ 新建定时任务</button>
+        </div>
+      </div>
+      <div id="tasks-list" class="tasks-list">
+        <div class="status-msg">暂无定时任务</div>
+      </div>
+    </div>
+
+    <!-- ====== Tab 3: 清理历史 ====== -->
+    <div id="tab-history" class="tab-panel">
+      <div class="tab-header">
+        <div>
+          <h2>清理历史记录</h2>
+          <p class="hint" id="history-summary">展示最近 200 条手动与定时清理执行日志</p>
+        </div>
+        <div class="tab-header-actions">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="App.loadHistory()">刷新</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-clear-history" onclick="App.confirmClearHistory()">清空历史</button>
+        </div>
+      </div>
+      <div id="history-list" class="history-list">
+        <div class="status-msg">暂无清理历史</div>
+      </div>
+      <div class="pagination-row" id="history-pagination" style="display:none">
+        <button type="button" class="btn btn-sm btn-secondary" id="btn-hist-prev" onclick="App.prevHistoryPage()">上一页</button>
+        <span class="hint" id="history-page-info"></span>
+        <button type="button" class="btn btn-sm btn-secondary" id="btn-hist-next" onclick="App.nextHistoryPage()">下一页</button>
+      </div>
+    </div>
+
+    <!-- ====== 通用确认 / 输入模态框 ====== -->
+    <div id="modal-overlay" class="modal-overlay" style="display:none">
+      <div class="modal-content" id="modal-content" tabindex="-1">
+        <h3 id="modal-title">另存为模板</h3>
+        <p class="hint" id="modal-hint"></p>
+        <input type="text" id="modal-input" placeholder="例如：影视目录仅保留视频" autocomplete="off">
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal()">取消</button>
+          <button type="button" class="btn btn-primary" id="modal-confirm-btn" onclick="App.confirmModal()">确认</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ====== 定时任务编辑模态框 ====== -->
+    <div id="task-modal-overlay" class="modal-overlay" style="display:none">
+      <div class="modal-content modal-wide" id="task-modal-content" tabindex="-1">
+        <h3 id="task-modal-title">新建定时清理任务</h3>
+
+        <div class="rule-field">
+          <label for="task-name">任务名称</label>
+          <input type="text" id="task-name" placeholder="例如：每日凌晨清理动漫杂项">
+        </div>
+
+        <div class="rule-row">
+          <div class="rule-field">
+            <label for="task-drive-select">目标网盘</label>
+            <select id="task-drive-select"></select>
+          </div>
+          <div class="rule-field">
+            <label for="task-preset-select">规则配置</label>
+            <select id="task-preset-select">
+              <option value="current">使用向导当前规则</option>
+              <option value="video_only">预设：仅保留视频</option>
+              <option value="video_and_subtitles">预设：保留视频 + 字幕</option>
+              <option value="video_min_50mb">预设：仅保留 ≥50MB 视频</option>
+              <option value="delete_junk">预设：仅清理常见杂项</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="rule-field">
+          <label>目标目录</label>
+          <div class="task-target-summary" id="task-target-summary">未选择目录</div>
+          <div class="task-dir-picker">
+            <div class="breadcrumb" id="task-breadcrumb"></div>
+            <div class="file-list compact" id="task-dir-list"></div>
+          </div>
+        </div>
+
+        <div class="rule-row">
+          <div class="rule-field">
+            <label for="task-schedule-type">调度周期</label>
+            <select id="task-schedule-type" onchange="App.onTaskScheduleTypeChange()">
+              <option value="interval">按间隔循环</option>
+              <option value="daily">每日固定时间</option>
+            </select>
+          </div>
+          <div class="rule-field" id="task-interval-group">
+            <label for="task-interval-minutes">执行间隔（分钟，10 ~ 43200）</label>
+            <input type="number" id="task-interval-minutes" min="10" max="43200" value="1440">
+          </div>
+          <div class="rule-field" id="task-daily-group" style="display:none">
+            <label for="task-daily-time">每日执行时间 (HH:MM)</label>
+            <input type="text" id="task-daily-time" placeholder="03:00" value="03:00">
+          </div>
+        </div>
+
+        <div class="rule-row">
+          <div class="rule-field">
+            <label for="task-concurrency">删除并发数</label>
+            <input type="number" id="task-concurrency" min="1" max="20" value="3">
+          </div>
+          <div class="rule-field">
+            <label for="task-pause-ms">间隔暂停 (ms)</label>
+            <input type="number" id="task-pause-ms" min="0" max="60000" value="500">
+          </div>
+        </div>
+
+        <div class="switch-row">
+          <label class="switch">
+            <input type="checkbox" id="task-enabled" checked>
+            <span>启用此定时任务</span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" id="task-dry-run" checked>
+            <span>模拟试跑 (Dry-Run，仅扫描记录不真正删除)</span>
+          </label>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" onclick="App.closeTaskModal()">取消</button>
+          <button type="button" class="btn btn-primary" id="task-save-btn" onclick="App.saveTaskFromModal()">保存任务</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../_shared/sdk.js"></script>
+  <script src="../_shared/dropdown.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "name": "网盘文件自动清理",
+  "author": "leyung",
+  "description": "递归遍历指定网盘目录，按文件类型与文件大小维度自动过滤清理无用文件（图片、NFO、广告小视频等），支持仅保留视频白名单、扫描预览确认、SSE 流式清理、空目录清理及定时自动巡检任务。",
+  "hooks": [],
+  "permissions": [
+    "drive.config.list",
+    "drive.list",
+    "drive.delete",
+    "fs.read",
+    "fs.write"
+  ],
+  "source": "community",
+  "source_url": "https://github.com/leyung/drivecat-plugins",
+  "entry": "main.FileCleanerPlugin",
+  "ui": {
+    "mode": "iframe",
+    "entry": "ui/index.html",
+    "hooks": [
+      {
+        "position": "file.context_menu",
+        "label": "自动清理杂项",
+        "icon": "TrashOutline",
+        "match": {
+          "is_dir": true
+        }
+      }
+    ]
+  }
+}

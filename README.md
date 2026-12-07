@@ -10,7 +10,14 @@
 https://leyung.github.io/drivecat-plugins
 ```
 
-在 DriveCat 插件市场中添加上述源地址，即可搜索并安装本仓库维护的插件。
+备用静态源地址（直接读取 `gh-pages` 分支构建产物）：
+
+```text
+https://raw.githubusercontent.com/leyung/drivecat-plugins/gh-pages
+https://cdn.jsdelivr.net/gh/leyung/drivecat-plugins@gh-pages
+```
+
+在 DriveCat 插件市场中添加上述任一源地址，即可搜索并安装本仓库维护的插件。
 
 ## 已收录插件
 
@@ -47,7 +54,11 @@ node --test tests/test_cleaner_ui.cjs
 # 本地验证打包产物
 python3 scripts/build.py
 
-# 提交代码并打 tag 自动触发 GitHub Pages 部署
+# 提交代码并打 tag 自动触发 GitHub Pages 部署（需账号启用 Actions）
 git tag file-cleaner/v1.0.0
 git push origin main --tags
+
+# 若使用 gh-pages 分支发布静态产物（不依赖 Actions）：
+python3 scripts/publish_pages.py
+git push -f origin gh-pages
 ```

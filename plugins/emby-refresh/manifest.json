@@ -1,0 +1,27 @@
+{
+  "name": "Emby 媒体库自动刷新",
+  "author": "leyung",
+  "description": "在 DriveCat 传输列表（本地监控上传、跨盘转存、文件夹转存、网盘同步）传完后，自动按网盘目录映射并通知 Emby 刷新对应媒体库路径或所属媒体库，支持路径增量通知/媒体库刷新双模式、同目录静默合并、等待传输列表空闲及持久化重试队列。",
+  "hooks": [
+    "after_upload",
+    "after_transfer",
+    "after_folder_transfer",
+    "after_sync"
+  ],
+  "permissions": [
+    "drive.config.list",
+    "drive.upload",
+    "drive.sync",
+    "db.read",
+    "fs.read",
+    "fs.write"
+  ],
+  "source": "community",
+  "source_url": "https://github.com/leyung/drivecat-plugins",
+  "entry": "main.EmbyRefreshPlugin",
+  "ui": {
+    "mode": "iframe",
+    "entry": "ui/index.html",
+    "hooks": []
+  }
+}

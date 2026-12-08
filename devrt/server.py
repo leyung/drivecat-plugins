@@ -125,7 +125,7 @@ def create_app(plugin_dir: Path) -> FastAPI:
     sys.modules["app.drives"] = drives_mod
     sys.modules["app.drives.base"] = drives_base_mod
 
-    # 注入 app.models.{quota,watch} — DevRT 仅暴露白名单内的模型类
+    # 注入 app.models.{quota,watch,transfer,sync,balance} — DevRT 仅暴露白名单内的模型类
     models_mod = types.ModuleType("app.models")
     models_mod.__path__ = []
     models_quota_mod = types.ModuleType("app.models.quota")
@@ -134,9 +134,19 @@ def create_app(plugin_dir: Path) -> FastAPI:
     models_watch_mod.UploadTask = stubs.UploadTask
     models_watch_mod.WatchRule = stubs.WatchRule
     models_watch_mod.UploadTarget = stubs.UploadTarget
+    models_transfer_mod = types.ModuleType("app.models.transfer")
+    models_transfer_mod.TransferTask = stubs.TransferTask
+    models_sync_mod = types.ModuleType("app.models.sync")
+    models_sync_mod.SyncRule = stubs.SyncRule
+    models_balance_mod = types.ModuleType("app.models.balance")
+    models_balance_mod.BalanceRule = stubs.BalanceRule
+    models_balance_mod.BalanceRuleMember = stubs.BalanceRuleMember
     sys.modules["app.models"] = models_mod
     sys.modules["app.models.quota"] = models_quota_mod
     sys.modules["app.models.watch"] = models_watch_mod
+    sys.modules["app.models.transfer"] = models_transfer_mod
+    sys.modules["app.models.sync"] = models_sync_mod
+    sys.modules["app.models.balance"] = models_balance_mod
 
     # ── 插件目录加入 sys.path ──
     plugin_dir_str = str(plugin_dir)
@@ -164,6 +174,75 @@ def create_app(plugin_dir: Path) -> FastAPI:
                                                local_path="/downloads/demo.mkv", status="pending",
                                                file_size=100, file_mtime=1700000000,
                                                created_at=1700000100, origin_type="watcher")],
+        })
+    elif plugin_dir.name == "deferred-reupload":
+        from datetime import datetime, timezone
+        now_dt = datetime.now(timezone.utc)
+        mock_db_store.update({
+            stubs.WatchRule: [
+                stubs.WatchRule(id=1, name="影视下载目录", local_path="/watch/media",
+                                is_enabled=True, post_action="delete", archive_path=None),
+                stubs.WatchRule(id=2, name="个人备份归档", local_path="/watch/backup",
+                                is_enabled=True, post_action="move", archive_path="/watch/archive"),
+            ],
+            stubs.UploadTarget: [
+                stubs.UploadTarget(id=1, watch_rule_id=1, target_type="drive",
+                                   drive_config_id=1, balance_rule_id=None,
+                                   remote_path="/影视上传", is_enabled=True),
+                stubs.UploadTarget(id=2, watch_rule_id=2, target_type="balance_group",
+                                   drive_config_id=None, balance_rule_id=1,
+                                   remote_path="/备份", is_enabled=True),
+            ],
+            stubs.BalanceRule: [
+                stubs.BalanceRule(id=1, name="GDrive 均衡组", strategy="quota_first", is_enabled=True),
+            ],
+            stubs.BalanceRuleMember: [
+                stubs.BalanceRuleMember(id=1, balance_rule_id=1, drive_config_id=1, weight=1.0, is_enabled=True),
+                stubs.BalanceRuleMember(id=2, balance_rule_id=1, drive_config_id=2, weight=1.0, is_enabled=True),
+            ],
+            stubs.SyncRule: [
+                stubs.SyncRule(id=1, name="115 → GDrive 同步", source_drive_id=4,
+                               target_type="balance_group", target_drive_id=None, balance_rule_id=1,
+                               source_path="/", target_path="/同步备份",
+                               sync_direction="one_way", sync_scope="incremental",
+                               conflict_policy="newer_wins", is_enabled=True),
+            ],
+            stubs.UploadTask: [
+                stubs.UploadTask(id=101, watch_rule_id=1, drive_config_id=1, upload_target_id=1,
+                                 local_path="/watch/media/剧集/S01E01.mkv",
+                                 remote_path="/影视上传/剧集/S01E01.mkv",
+                                 status="quota_pending", file_size=2_147_483_648,
+                                 file_mtime=1700000000, quota_reserved=False,
+                                 error_message="今日配额已达上限，暂缓上传", retry_count=1,
+                                 origin_type="watcher", created_at=now_dt, completed_at=None),
+                stubs.UploadTask(id=102, watch_rule_id=2, drive_config_id=None, upload_target_id=2,
+                                 local_path="/watch/backup/photos/2026.zip",
+                                 remote_path="/备份/photos/2026.zip",
+                                 status="quota_pending", file_size=524_288_000,
+                                 file_mtime=1700000500, quota_reserved=False,
+                                 error_message="配额暂缓", retry_count=0,
+                                 origin_type="watcher", created_at=now_dt, completed_at=None),
+            ],
+            stubs.TransferTask: [
+                stubs.TransferTask(id=201, source_drive_id=4, target_drive_id=1,
+                                   source_path="/动漫/灼眼的夏娜/[BDMV] 灼眼的夏娜 S01E01.mkv",
+                                   target_path="/同步备份/动漫/灼眼的夏娜/[BDMV] 灼眼的夏娜 S01E01.mkv",
+                                   source_file_id="f1", filename="[BDMV] 灼眼的夏娜 S01E01.mkv",
+                                   status="deferred", file_size=1_500_000_000,
+                                   source_mtime=1700000000.0, bytes_transferred=0,
+                                   quota_reserved=False, error_message="本轮流量上限顺延",
+                                   sync_rule_id=1, balance_rule_id=1, origin_type="sync_one_way",
+                                   created_at=now_dt, completed_at=None),
+                stubs.TransferTask(id=202, source_drive_id=4, target_drive_id=None,
+                                   source_path="/电影/星际穿越 (2014)/星际穿越.2014.BluRay.1080p.mkv",
+                                   target_path="/同步备份/电影/星际穿越 (2014)/星际穿越.2014.BluRay.1080p.mkv",
+                                   source_file_id="f11", filename="星际穿越.2014.BluRay.1080p.mkv",
+                                   status="quota_pending", file_size=4_200_000_000,
+                                   source_mtime=1700000100.0, bytes_transferred=0,
+                                   quota_reserved=False, error_message="目标网盘配额不足",
+                                   sync_rule_id=1, balance_rule_id=1, origin_type="sync_one_way",
+                                   created_at=now_dt, completed_at=None),
+            ],
         })
 
     # ── 创建 PluginContext ──

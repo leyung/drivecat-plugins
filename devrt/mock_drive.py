@@ -5,7 +5,8 @@ Plugin Dev Runtime — Mock Drive。
 rename 与 delete 后内存中真正生效，使预览和执行结果一致。
 """
 
-from typing import List, Optional
+from pathlib import Path
+from typing import Callable, List, Optional
 
 from devrt.stubs import FileInfo
 
@@ -102,6 +103,53 @@ class MockDrive:
         new_dir = FileInfo(id=new_id, name=name, size=0, is_dir=True, parent_id=parent_id)
         self._files.append(new_dir)
         return new_dir
+
+    async def resolve_path(self, remote_path) -> Optional[str]:
+        """解析远程目录路径为目录 ID；缺失的中间目录自动创建。"""
+        raw = str(remote_path or "/").replace("\\", "/").strip()
+        parts = [p for p in raw.split("/") if p and p != "."]
+        curr_id = "0"
+        for name in parts:
+            existing = next(
+                (f for f in self._files if f.parent_id == curr_id and f.is_dir and f.name == name),
+                None,
+            )
+            if existing is None:
+                existing = await self.mkdir(curr_id, name)
+            curr_id = existing.id
+        return curr_id
+
+    async def upload_file(
+        self,
+        local_path: str,
+        remote_parent_id: str = "0",
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> Optional[FileInfo]:
+        """上传本地文件到虚拟网盘。"""
+        src = Path(local_path)
+        size = src.stat().st_size if src.is_file() else 0
+        if callable(progress_callback):
+            progress_callback(size, size)
+        new_id = f"f{len(self._files) + 100}"
+        info = FileInfo(
+            id=new_id,
+            name=src.name or "unnamed",
+            size=size,
+            is_dir=False,
+            parent_id=remote_parent_id or "0",
+        )
+        self._files.append(info)
+        return info
+
+    async def download_file(self, file_id: str, local_path: str) -> bool:
+        """从虚拟网盘下载文件到本地路径。"""
+        target = self.get_file(file_id)
+        if target is None or target.is_dir:
+            return False
+        dst = Path(local_path)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(f"MockDrive content for {target.name}".encode("utf-8"))
+        return True
 
     async def delete(self, file_id: str) -> bool:
         """删除文件或目录；若为目录则递归移除其自身及后代条目。"""

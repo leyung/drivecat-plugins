@@ -12,7 +12,13 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel
+try:
+    from pydantic import BaseModel
+except ImportError:  # 允许无 pydantic 环境下复用 MockDb 与模型存根
+    class BaseModel:
+        def __init__(self, **kwargs):
+            for k, v in kwargs.items():
+                setattr(self, k, v)
 
 
 # ── ID 派生 ──
@@ -237,6 +243,7 @@ class _ColumnExpr:
     def __gt__(self, other): return _Predicate(self.name, "gt", other)
     def __le__(self, other): return _Predicate(self.name, "le", other)
     def __lt__(self, other): return _Predicate(self.name, "lt", other)
+    def in_(self, values): return _Predicate(self.name, "in", set(values))
 
     def __hash__(self): return hash(self.name)
 
@@ -256,6 +263,7 @@ class _Predicate:
         if op == "gt": return actual is not None and actual >  self.val
         if op == "le": return actual is not None and actual <= self.val
         if op == "lt": return actual is not None and actual <  self.val
+        if op == "in": return actual in self.val
         return False
 
 
@@ -327,11 +335,77 @@ class WatchRule(_ModelBase):
     local_path = _Column("local_path")
     is_enabled = _Column("is_enabled")
     post_action = _Column("post_action")
+    archive_path = _Column("archive_path")
 
 
 class UploadTarget(_ModelBase):
     id = _Column("id")
     watch_rule_id = _Column("watch_rule_id")
+    target_type = _Column("target_type")
+    drive_config_id = _Column("drive_config_id")
+    balance_rule_id = _Column("balance_rule_id")
+    remote_path = _Column("remote_path")
+    is_enabled = _Column("is_enabled")
+
+
+class TransferTask(_ModelBase):
+    """`transfer_tasks` 表 — 跨盘转存 / 同步任务。"""
+
+    id = _Column("id")
+    source_drive_id = _Column("source_drive_id")
+    target_drive_id = _Column("target_drive_id")
+    source_path = _Column("source_path")
+    target_path = _Column("target_path")
+    source_file_id = _Column("source_file_id")
+    filename = _Column("filename")
+    status = _Column("status")
+    file_size = _Column("file_size")
+    source_mtime = _Column("source_mtime")
+    bytes_transferred = _Column("bytes_transferred")
+    quota_reserved = _Column("quota_reserved")
+    error_message = _Column("error_message")
+    sync_rule_id = _Column("sync_rule_id")
+    balance_rule_id = _Column("balance_rule_id")
+    origin_type = _Column("origin_type")
+    created_at = _Column("created_at")
+    completed_at = _Column("completed_at")
+
+
+class SyncRule(_ModelBase):
+    """`sync_rules` 表 — 网盘同步规则。"""
+
+    id = _Column("id")
+    name = _Column("name")
+    source_drive_id = _Column("source_drive_id")
+    target_type = _Column("target_type")
+    target_drive_id = _Column("target_drive_id")
+    balance_rule_id = _Column("balance_rule_id")
+    source_path = _Column("source_path")
+    target_path = _Column("target_path")
+    sync_direction = _Column("sync_direction")
+    sync_scope = _Column("sync_scope")
+    conflict_policy = _Column("conflict_policy")
+    cron_expr = _Column("cron_expr")
+    is_enabled = _Column("is_enabled")
+    last_synced_at = _Column("last_synced_at")
+
+
+class BalanceRule(_ModelBase):
+    """`balance_rules` 表 — 负载均衡规则。"""
+
+    id = _Column("id")
+    name = _Column("name")
+    strategy = _Column("strategy")
+    is_enabled = _Column("is_enabled")
+
+
+class BalanceRuleMember(_ModelBase):
+    """`balance_rule_members` 表 — 负载均衡成员。"""
+
+    id = _Column("id")
+    balance_rule_id = _Column("balance_rule_id")
+    drive_config_id = _Column("drive_config_id")
+    weight = _Column("weight")
     is_enabled = _Column("is_enabled")
 
 
@@ -381,7 +455,16 @@ class _Query:
 
 
 # 表级白名单 — 与生产 DbProxy 行为对齐
-_ALLOWED_MODELS = {QuotaUsage, UploadTask, WatchRule, UploadTarget}
+_ALLOWED_MODELS = {
+    QuotaUsage,
+    UploadTask,
+    WatchRule,
+    UploadTarget,
+    TransferTask,
+    SyncRule,
+    BalanceRule,
+    BalanceRuleMember,
+}
 
 
 class MockDb:
@@ -421,7 +504,10 @@ class MockDb:
         if instance in rows:
             rows.remove(instance)
 
-    def commit(self) -> None: pass
+    def commit(self) -> None:
+        if not self._can_write:
+            raise PermissionError("Plugin does not have 'db.write' permission")
+
     def rollback(self) -> None: pass
     def close(self) -> None: pass
 

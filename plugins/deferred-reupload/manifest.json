@@ -1,0 +1,34 @@
+{
+  "name": "暂缓传输一键重传",
+  "author": "leyung",
+  "description": "一键扫描、预检并重新上传传输列表中的配额暂缓（quota_pending）与顺延（deferred）任务，同时支持本地监控上传与跨盘转存/同步，提供插件直传（按规则自动执行 post_action）与重置 pending 双模式、仪表盘快捷卡片及定时自动重传。",
+  "hooks": [],
+  "permissions": [
+    "db.read",
+    "db.write",
+    "drive.config.list",
+    "drive.list",
+    "drive.upload",
+    "drive.download",
+    "fs.read",
+    "fs.write"
+  ],
+  "source": "community",
+  "source_url": "https://github.com/leyung/drivecat-plugins",
+  "entry": "main.DeferredReuploadPlugin",
+  "ui": {
+    "mode": "iframe",
+    "entry": "ui/index.html",
+    "hooks": [
+      {
+        "position": "dashboard.widget",
+        "label": "暂缓传输重传",
+        "icon": "CloudUploadOutline",
+        "match": {
+          "card": "deferred",
+          "size": "medium"
+        }
+      }
+    ]
+  }
+}

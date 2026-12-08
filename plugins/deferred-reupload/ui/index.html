@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>暂缓传输一键重传</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- ====== 仪表盘卡片视图 (dashboard.widget) ====== -->
+    <section id="widget-root" class="widget-root" hidden>
+      <div class="widget-stats-grid">
+        <div class="widget-stat">
+          <span class="widget-stat-label">总暂缓任务</span>
+          <strong id="w-stat-total">0</strong>
+        </div>
+        <div class="widget-stat">
+          <span class="widget-stat-label">待传总体积</span>
+          <strong id="w-stat-bytes">0 B</strong>
+        </div>
+        <div class="widget-stat">
+          <span class="widget-stat-label">本地上传</span>
+          <strong id="w-stat-upload">0</strong>
+        </div>
+        <div class="widget-stat">
+          <span class="widget-stat-label">跨盘转存</span>
+          <strong id="w-stat-transfer">0</strong>
+        </div>
+      </div>
+
+      <div class="widget-status-row" id="w-status-breakdown"></div>
+
+      <div class="widget-preview-list" id="w-preview-list">
+        <div class="empty-inline">加载中...</div>
+      </div>
+
+      <div class="widget-controls">
+        <div class="widget-mode-pills">
+          <button type="button" class="pill-btn active" id="w-mode-direct" onclick="App.setWidgetMode('direct')">插件直传</button>
+          <button type="button" class="pill-btn" id="w-mode-reset" onclick="App.setWidgetMode('reset_pending')">重置 pending</button>
+        </div>
+        <div class="widget-actions">
+          <button type="button" class="btn btn-xs btn-secondary" id="w-btn-refresh" onclick="App.refreshWidget()">刷新</button>
+          <button type="button" class="btn btn-xs btn-secondary" id="w-btn-preflight" onclick="App.runWidgetPreflight()">预检</button>
+          <button type="button" class="btn btn-xs btn-primary" id="w-btn-reupload" onclick="App.requestWidgetReupload()">一键重传全部</button>
+        </div>
+      </div>
+
+      <div id="w-confirm-bar" class="widget-confirm-bar" style="display:none">
+        <span id="w-confirm-text"></span>
+        <div class="widget-confirm-btns">
+          <button type="button" class="btn btn-xs btn-secondary" onclick="App.cancelWidgetConfirm()">取消</button>
+          <button type="button" class="btn btn-xs btn-primary" id="w-btn-confirm-go" onclick="App.executeWidgetReupload()">确认重传</button>
+        </div>
+      </div>
+
+      <div id="w-progress-box" class="widget-progress-box" style="display:none">
+        <div class="progress-head">
+          <span id="w-progress-text">准备中...</span>
+          <button type="button" class="btn-link danger" id="w-btn-stop" onclick="App.cancelExecute()" style="display:none">停止</button>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="w-progress-fill"></div></div>
+        <div id="w-file-progress" class="sub-progress-text"></div>
+      </div>
+    </section>
+
+    <!-- ====== 独立全屏视图 (Standalone) ====== -->
+    <section id="standalone-root" class="standalone-root">
+      <div class="top-tabs">
+        <button type="button" class="tab-btn active" data-tab="tasks" onclick="App.switchTab('tasks')">暂缓任务</button>
+        <button type="button" class="tab-btn" data-tab="schedules" onclick="App.switchTab('schedules')">定时重传</button>
+        <button type="button" class="tab-btn" data-tab="history" onclick="App.switchTab('history')">执行历史</button>
+      </div>
+
+      <!-- ── Tab 1: 暂缓任务 ── -->
+      <div id="tab-tasks" class="tab-panel active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">暂缓任务总数</span>
+            <strong class="kpi-val" id="kpi-total">0</strong>
+            <span class="kpi-sub" id="kpi-status-sub">配额暂缓 0 · 顺延 0</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">待传总体积</span>
+            <strong class="kpi-val" id="kpi-bytes">0 B</strong>
+            <span class="kpi-sub" id="kpi-selected-sub">已选 0 项</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">本地监控上传</span>
+            <strong class="kpi-val" id="kpi-upload">0</strong>
+            <span class="kpi-sub">upload_tasks</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">跨盘转存 / 同步</span>
+            <strong class="kpi-val" id="kpi-transfer">0</strong>
+            <span class="kpi-sub">transfer_tasks</span>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="filter-group" id="kind-filter-group">
+            <button type="button" class="pill-btn active" data-kind="all" onclick="App.setKindFilter('all')">全部类型</button>
+            <button type="button" class="pill-btn" data-kind="upload" onclick="App.setKindFilter('upload')">本地上传</button>
+            <button type="button" class="pill-btn" data-kind="transfer" onclick="App.setKindFilter('transfer')">跨盘转存</button>
+          </div>
+          <div class="filter-group" id="status-filter-group">
+            <button type="button" class="pill-btn active" data-status="all" onclick="App.setStatusFilter('all')">全部状态</button>
+            <button type="button" class="pill-btn" data-status="quota_pending" onclick="App.setStatusFilter('quota_pending')">配额暂缓</button>
+            <button type="button" class="pill-btn" data-status="deferred" onclick="App.setStatusFilter('deferred')">顺延</button>
+          </div>
+          <div class="filter-select-wrap">
+            <select id="filter-drive" onchange="App.onFilterChange()">
+              <option value="">全部目标网盘</option>
+            </select>
+          </div>
+          <input type="text" id="filter-search" class="search-input" placeholder="搜索文件名、路径、规则..." oninput="App.onSearchInput()">
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-refresh" onclick="App.refresh()">刷新</button>
+        </div>
+
+        <div class="mode-bar">
+          <div class="mode-cards">
+            <button type="button" class="mode-card active" id="mode-card-direct" data-mode="direct" onclick="App.setMode('direct')">
+              <strong>插件直传（默认）</strong>
+              <span>直接通过网盘接口重传并回写 success；本地上传完成后严格按监控规则执行 post_action（保留/删除/归档）</span>
+            </button>
+            <button type="button" class="mode-card" id="mode-card-reset_pending" data-mode="reset_pending" onclick="App.setMode('reset_pending')">
+              <strong>仅重置为 pending</strong>
+              <span>不占用插件传输，将任务状态重置为 pending 并清空配额预扣标记，交由 DriveCat 宿主队列调度上传</span>
+            </button>
+          </div>
+
+          <div class="exec-controls">
+            <div class="inline-num-field">
+              <label for="exec-concurrency">并发</label>
+              <input type="number" id="exec-concurrency" value="2" min="1" max="10">
+            </div>
+            <div class="inline-num-field">
+              <label for="exec-pause-ms">间隔(ms)</label>
+              <input type="number" id="exec-pause-ms" value="300" min="0" max="60000" step="100">
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-preflight" onclick="App.runPreflight()">预检 / 试跑</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-select-ready" onclick="App.selectReadyOnly()" style="display:none">仅选预检通过</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-execute" onclick="App.openExecuteConfirm()" disabled>一键重传选中 (0)</button>
+            <button type="button" class="btn btn-sm btn-danger" id="btn-stop" onclick="App.cancelExecute()" style="display:none">停止</button>
+          </div>
+        </div>
+
+        <div id="preflight-summary" class="preflight-banner" style="display:none"></div>
+
+        <div class="task-list-shell">
+          <div class="task-list-header">
+            <label class="check-all-label">
+              <input type="checkbox" id="check-all-tasks" onchange="App.toggleAllTasks(this.checked)">
+              <span>全选当前列表</span>
+            </label>
+            <span id="task-list-meta" class="hint">0 项</span>
+          </div>
+          <div id="task-list" class="task-list">
+            <div class="empty-box">正在加载暂缓任务...</div>
+          </div>
+        </div>
+
+        <div id="progress-panel" class="progress-panel" style="display:none">
+          <div class="progress-head">
+            <strong id="progress-title">正在重传...</strong>
+            <span id="progress-counter">0 / 0</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+          <div id="active-file-progress" class="sub-progress-text"></div>
+          <div id="exec-summary" class="exec-summary" style="display:none"></div>
+          <div class="exec-log" id="exec-log"></div>
+          <div class="progress-footer" id="progress-footer" style="display:none">
+            <button type="button" class="btn btn-sm btn-warning" id="btn-retry-failed" onclick="App.retryFailed()" style="display:none">重试失败项 (0)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="App.hideProgressPanel()">收起面板</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Tab 2: 定时重传 ── -->
+      <div id="tab-schedules" class="tab-panel">
+        <div class="tab-toolbar">
+          <div>
+            <h2>定时自动重传</h2>
+            <p class="hint">按每日定时（如配额重置后 00:05）或固定间隔自动扫描并重传暂缓任务</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-new-schedule" onclick="App.openScheduleModal()">+ 新建定时规则</button>
+        </div>
+        <div id="schedule-list" class="cards-list">
+          <div class="empty-box">暂无定时重传规则</div>
+        </div>
+      </div>
+
+      <!-- ── Tab 3: 执行历史 ── -->
+      <div id="tab-history" class="tab-panel">
+        <div class="tab-toolbar">
+          <div>
+            <h2>重传执行历史</h2>
+            <p class="hint">记录手动重传、仪表盘触发、预检试跑及定时任务执行明细</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-clear-history" onclick="App.clearHistory()">清空历史</button>
+        </div>
+        <div id="history-list" class="cards-list">
+          <div class="empty-box">暂无执行历史</div>
+        </div>
+        <div id="history-pagination" class="pagination-bar" style="display:none">
+          <button type="button" class="btn btn-xs btn-secondary" id="btn-hist-prev" onclick="App.historyPage(-1)">上一页</button>
+          <span id="hist-page-info" class="hint"></span>
+          <button type="button" class="btn btn-xs btn-secondary" id="btn-hist-next" onclick="App.historyPage(1)">下一页</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ====== 执行二次确认弹窗 ====== -->
+  <div id="confirm-modal" class="modal-overlay" style="display:none">
+    <div id="confirm-modal-content" class="modal-content" tabindex="-1">
+      <h3 id="confirm-modal-title">确认重传</h3>
+      <div id="confirm-modal-body" class="modal-body"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="App.closeConfirmModal()">取消</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm-execute" onclick="App.confirmExecute()">确认执行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== 定时规则弹窗 ====== -->
+  <div id="schedule-modal" class="modal-overlay" style="display:none">
+    <div id="schedule-modal-content" class="modal-content modal-lg" tabindex="-1">
+      <h3 id="schedule-modal-title">新建定时重传规则</h3>
+      <div class="modal-body form-grid">
+        <div class="form-row">
+          <label for="sched-name">规则名称</label>
+          <input type="text" id="sched-name" placeholder="例如：每日零点自动续传">
+        </div>
+        <div class="form-row form-inline-row">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="sched-enabled" checked> 启用规则
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="sched-dry-run"> 仅预检试跑 (Dry-Run)
+          </label>
+        </div>
+        <div class="form-row">
+          <label>任务类型</label>
+          <div class="checkbox-group">
+            <label class="checkbox-inline"><input type="checkbox" id="sched-type-upload" checked> 本地上传 (upload)</label>
+            <label class="checkbox-inline"><input type="checkbox" id="sched-type-transfer" checked> 跨盘转存 (transfer)</label>
+          </div>
+        </div>
+        <div class="form-row">
+          <label>暂缓状态</label>
+          <div class="checkbox-group">
+            <label class="checkbox-inline"><input type="checkbox" id="sched-status-qp" checked> 配额暂缓 (quota_pending)</label>
+            <label class="checkbox-inline"><input type="checkbox" id="sched-status-def" checked> 顺延 (deferred)</label>
+          </div>
+        </div>
+        <div class="form-row">
+          <label>限定目标网盘（不勾选表示全部网盘）</label>
+          <div id="sched-drives-box" class="checkbox-group"></div>
+        </div>
+        <div class="form-row two-col">
+          <div>
+            <label for="sched-mode">重传模式</label>
+            <select id="sched-mode">
+              <option value="direct">插件直传（含 post_action）</option>
+              <option value="reset_pending">仅重置为 pending</option>
+            </select>
+          </div>
+          <div>
+            <label for="sched-type">调度周期</label>
+            <select id="sched-type" onchange="App.onScheduleTypeChange()">
+              <option value="daily">每日定点</option>
+              <option value="interval">固定间隔</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row two-col">
+          <div id="sched-daily-wrap">
+            <label for="sched-daily-time">每日执行时间 (HH:MM)</label>
+            <input type="time" id="sched-daily-time" value="00:05">
+          </div>
+          <div id="sched-interval-wrap" style="display:none">
+            <label for="sched-interval-minutes">间隔分钟数 (10~43200)</label>
+            <input type="number" id="sched-interval-minutes" value="60" min="10" max="43200">
+          </div>
+          <div>
+            <label for="sched-max-tasks">单轮最多处理条数 (0=不限)</label>
+            <input type="number" id="sched-max-tasks" value="0" min="0" max="10000">
+          </div>
+        </div>
+        <div class="form-row two-col">
+          <div>
+            <label for="sched-concurrency">并发数 (1~10)</label>
+            <input type="number" id="sched-concurrency" value="2" min="1" max="10">
+          </div>
+          <div>
+            <label for="sched-pause-ms">任务间隔 (ms)</label>
+            <input type="number" id="sched-pause-ms" value="300" min="0" max="60000" step="100">
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="App.closeScheduleModal()">取消</button>
+        <button type="button" class="btn btn-primary" id="btn-save-schedule" onclick="App.saveSchedule()">保存规则</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../_shared/sdk.js"></script>
+  <script src="../_shared/dropdown.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

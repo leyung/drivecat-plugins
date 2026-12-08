@@ -24,6 +24,7 @@ https://cdn.jsdelivr.net/gh/leyung/drivecat-plugins@gh-pages
 | 插件目录 | 名称 | 说明 |
 |---|---|---|
 | [`plugins/file-cleaner`](plugins/file-cleaner/README.md) | **网盘文件自动清理** | 递归遍历指定网盘目录，按扩展名白名单/黑名单、文件大小维度自动扫描预览并清理图片、NFO、广告小视频等无用文件，支持空子目录清理与定时自动巡检。 |
+| [`plugins/deferred-reupload`](plugins/deferred-reupload/README.md) | **暂缓传输一键重传** | 一键扫描、预检并重新上传 `upload_tasks` 与 `transfer_tasks` 中的 `quota_pending` / `deferred` 暂缓任务，支持插件直传（严格执行 `post_action`）、重置 `pending`、仪表盘卡片与定时自动重传。 |
 
 ## 本地开发与调试
 
@@ -33,6 +34,8 @@ pip install -r requirements.txt
 
 # 2. 启动本地 Plugin Dev Runtime
 python devrt/server.py plugins/file-cleaner
+# 或调试暂缓传输重传插件：
+python devrt/server.py plugins/deferred-reupload
 # → http://127.0.0.1:9000
 ```
 
@@ -43,7 +46,7 @@ python devrt/server.py plugins/file-cleaner
 python3 -m unittest discover -s tests -v
 
 # 前端 UI 测试（Node.js 内置 test runner）
-node --test tests/test_cleaner_ui.cjs
+node --test tests/test_cleaner_ui.cjs tests/test_reupload_ui.cjs
 ```
 
 ## 打包与发布流程

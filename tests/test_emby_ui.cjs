@@ -352,3 +352,23 @@ test('queue tab test refresh, retry/cancel, and history pagination/clear', async
   assert.equal(getEl('confirm-modal').style.display, 'none')
   assert.ok(apiCalls.some(c => c.path === '/emby-refresh/history/clear'))
 })
+
+test('style.css preserves light defaults, dark theme contrast, select option and autofill overrides', () => {
+  const css = readFileSync(join(__dirname, '../plugins/emby-refresh/ui/style.css'), 'utf8')
+  const rootMatch = css.match(/:root\s*\{([^}]*)\}/)
+  assert.ok(rootMatch, ':root block missing')
+  const rootBody = rootMatch[1]
+  assert.ok(rootBody.includes('--dc-bg-card: #ffffff'), ':root should default to light card background')
+  assert.ok(rootBody.includes('--dc-text-primary: #1e293b'), ':root should default to dark primary text')
+  assert.ok(rootBody.includes('color-scheme: light'), ':root should declare color-scheme: light')
+  assert.ok(!rootBody.includes('--dc-bg-input'), ':root must not hardcode dark --dc-bg-input')
+
+  const darkMatch = css.match(/\[data-theme="dark"\]\s*\{([^}]*)\}/)
+  assert.ok(darkMatch, '[data-theme="dark"] block missing')
+  assert.ok(darkMatch[1].includes('color-scheme: dark'), '[data-theme="dark"] should declare color-scheme: dark')
+  assert.ok(darkMatch[1].includes('--dc-text-primary: #f1f1f4'), '[data-theme="dark"] should set light text fallback')
+
+  assert.ok(css.includes('select option'), 'select option theme colors missing')
+  assert.ok(css.includes(':-webkit-autofill'), 'autofill override missing')
+  assert.ok(css.includes('-webkit-text-fill-color: var(--dc-text-primary)'), 'autofill text color override missing')
+})

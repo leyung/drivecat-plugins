@@ -1,0 +1,110 @@
+{
+  "plugins": [
+    {
+      "name": "暂缓传输一键重传",
+      "version": "1.0.1",
+      "author": "leyung",
+      "description": "一键扫描、预检并重新上传传输列表中的配额暂缓（quota_pending）与顺延（deferred）任务，同时支持本地监控上传与跨盘转存/同步，提供插件直传（按规则自动执行 post_action）与重置 pending 双模式、仪表盘快捷卡片及定时自动重传。",
+      "source_url": "https://github.com/leyung/drivecat-plugins",
+      "permissions": [
+        "db.read",
+        "db.write",
+        "drive.config.list",
+        "drive.list",
+        "drive.upload",
+        "drive.download",
+        "fs.read",
+        "fs.write"
+      ],
+      "changelog": "- feat(deferred-reupload): 适配共享 SDK 令牌续期、路由强制鉴权与批处理/定时任务日志",
+      "download_url": "packages/deferred-reupload/1.0.1/plugin.zip",
+      "signature_url": "",
+      "updated_at": "2026-12-10T03:16:19Z",
+      "versions": [
+        {
+          "version": "1.0.1",
+          "download_url": "packages/deferred-reupload/1.0.1/plugin.zip",
+          "signature_url": "",
+          "changelog": "- feat(deferred-reupload): 适配共享 SDK 令牌续期、路由强制鉴权与批处理/定时任务日志"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "packages/deferred-reupload/1.0.0/plugin.zip",
+          "signature_url": "",
+          "changelog": "- feat(deferred-reupload): add DriveCat deferred transfer re-upload plugin"
+        }
+      ]
+    },
+    {
+      "name": "Emby 媒体库自动刷新",
+      "version": "1.0.2",
+      "author": "leyung",
+      "description": "在 DriveCat 传输列表（本地监控上传、跨盘转存、文件夹转存、网盘同步）传完后，自动按网盘目录映射并通知 Emby 刷新对应媒体库路径或所属媒体库，支持路径增量通知/媒体库刷新双模式、同目录静默合并、等待传输列表空闲及持久化重试队列。",
+      "source_url": "https://github.com/leyung/drivecat-plugins",
+      "permissions": [
+        "drive.config.list",
+        "drive.upload",
+        "drive.sync",
+        "db.read",
+        "fs.read",
+        "fs.write"
+      ],
+      "changelog": "- feat(emby-refresh): 适配共享 SDK 令牌续期、路由强制鉴权与事件钩子/分发日志",
+      "download_url": "packages/emby-refresh/1.0.2/plugin.zip",
+      "signature_url": "",
+      "updated_at": "2026-12-10T03:16:19Z",
+      "versions": [
+        {
+          "version": "1.0.2",
+          "download_url": "packages/emby-refresh/1.0.2/plugin.zip",
+          "signature_url": "",
+          "changelog": "- feat(emby-refresh): 适配共享 SDK 令牌续期、路由强制鉴权与事件钩子/分发日志"
+        },
+        {
+          "version": "1.0.1",
+          "download_url": "packages/emby-refresh/1.0.1/plugin.zip",
+          "signature_url": "",
+          "changelog": "- fix(emby-refresh): fix input white-on-white contrast in light/dark themes and autofill"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "packages/emby-refresh/1.0.0/plugin.zip",
+          "signature_url": "",
+          "changelog": "- feat(emby-refresh): add DriveCat Emby library auto-refresh plugin"
+        }
+      ]
+    },
+    {
+      "name": "网盘文件自动清理",
+      "version": "1.1.0",
+      "author": "leyung",
+      "description": "递归遍历指定网盘目录，按文件类型与文件大小维度自动过滤清理无用文件（图片、NFO、广告小视频等），支持仅保留视频白名单、扫描预览确认、SSE 流式清理、空目录清理及定时自动巡检任务。",
+      "source_url": "https://github.com/leyung/drivecat-plugins",
+      "permissions": [
+        "drive.config.list",
+        "drive.list",
+        "drive.delete",
+        "fs.read",
+        "fs.write"
+      ],
+      "changelog": "- feat(file-cleaner): 适配共享 SDK 令牌续期、路由强制鉴权、插件日志与右键多目录选择",
+      "download_url": "packages/file-cleaner/1.1.0/plugin.zip",
+      "signature_url": "",
+      "updated_at": "2026-12-10T03:16:19Z",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "download_url": "packages/file-cleaner/1.1.0/plugin.zip",
+          "signature_url": "",
+          "changelog": "- feat(file-cleaner): 适配共享 SDK 令牌续期、路由强制鉴权、插件日志与右键多目录选择"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "packages/file-cleaner/1.0.0/plugin.zip",
+          "signature_url": "",
+          "changelog": "- feat(file-cleaner): add DriveCat file-cleaner plugin and repository skeleton"
+        }
+      ]
+    }
+  ]
+}

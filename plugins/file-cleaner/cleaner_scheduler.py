@@ -189,6 +189,7 @@ class CleanerScheduler:
                 targets=targets,
                 config=config,
                 stop_event=self._stop_event,
+                logger_obj=self._logger,
             )
             summary = scan_payload["summary"]
             matched_files = scan_payload["matched_files"]
@@ -213,6 +214,10 @@ class CleanerScheduler:
                         "reason": mf.get("reason", ""),
                     })
                 freed_bytes = summary["matched_bytes"]
+                self._logger.info(
+                    f"[Cleaner] 定时任务「{task.get('name', '')}」试跑完成: "
+                    f"扫描 {scanned_files} / 命中 {matched_count} ({freed_bytes} bytes)"
+                )
             else:
                 done_ev: Optional[Dict[str, Any]] = None
                 async for ev in CleanerManager.execute_stream(
@@ -223,6 +228,7 @@ class CleanerScheduler:
                     concurrency=int(task.get("concurrency") or 3),
                     pause_ms=int(task.get("pause_ms") if task.get("pause_ms") is not None else 500),
                     stop_event=self._stop_event,
+                    logger_obj=self._logger,
                 ):
                     if ev.get("type") == "progress":
                         if ev.get("status") == "failed":
@@ -258,6 +264,11 @@ class CleanerScheduler:
                     )
                 else:
                     status = "success"
+                log_fn = self._logger.warning if status != "success" else self._logger.info
+                log_fn(
+                    f"[Cleaner] 定时任务「{task.get('name', '')}」完成({status}): "
+                    f"删除 {deleted_files} 文件 / {deleted_dirs} 空目录, 失败 {failed}, 释放 {freed_bytes} bytes"
+                )
 
         except Exception as exc:
             self._logger.warning(f"[Cleaner] Scheduled task '{task.get('name')}' failed: {exc}")

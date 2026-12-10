@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -56,6 +56,23 @@ async def scheduled_tick() -> None:
     scheduler = _active_scheduler
     if scheduler is not None:
         await scheduler.tick()
+
+
+def _auth_dependencies():
+    """插件接口的登录校验（插件页面里 SDK 自动带上只能访问本插件的 token）。
+
+    新版宿主在 register_router 时已统一加上同样的校验，这里再挂一次，保证旧版宿主上也不会
+    免登录可访问（同一请求里 FastAPI 只执行一次）。DevRT / 单元测试注入的桩宿主没有鉴权层，
+    此时不加；真实宿主里导入失败则直接报错，绝不悄悄放开。
+    """
+    try:
+        from app.auth.deps import get_current_user
+    except ImportError:
+        base = sys.modules.get("app.plugin.base")
+        if base is not None and getattr(base, "__name__", "") != "app.plugin.base":
+            return []
+        raise
+    return [Depends(get_current_user)]
 
 
 # ── API 请求模型 ──
@@ -161,7 +178,7 @@ class FileCleanerPlugin(PluginInterface):
         self._context = context
 
         fs = context.get_fs()
-        state = await asyncio.to_thread(CleanerState, fs.root)
+        state = await asyncio.to_thread(CleanerState, fs.root, logger_obj=context.logger)
         scheduler = CleanerScheduler(
             state=state,
             drive_getter=context.get_drive,
@@ -172,7 +189,7 @@ class FileCleanerPlugin(PluginInterface):
         self._scheduler = scheduler
         _active_scheduler = scheduler
 
-        router = APIRouter()
+        router = APIRouter(dependencies=_auth_dependencies())
 
         # ── 网盘与目录浏览 ──
 
@@ -215,6 +232,7 @@ class FileCleanerPlugin(PluginInterface):
                 scan_concurrency=req.scan_concurrency,
                 scan_pause_ms=req.scan_pause_ms,
                 max_items=req.max_items,
+                logger_obj=context.logger,
             )
 
         @router.post("/scan-stream")
@@ -231,6 +249,7 @@ class FileCleanerPlugin(PluginInterface):
                     scan_concurrency=req.scan_concurrency,
                     scan_pause_ms=req.scan_pause_ms,
                     max_items=req.max_items,
+                    logger_obj=context.logger,
                 ):
                     yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
                 yield "data: [DONE]\n\n"
@@ -281,6 +300,7 @@ class FileCleanerPlugin(PluginInterface):
                         delete_empty_dirs=req.delete_empty_dirs,
                         concurrency=req.concurrency,
                         pause_ms=req.pause_ms,
+                        logger_obj=context.logger,
                     ):
                         etype = ev.get("type")
                         if etype == "start":

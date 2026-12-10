@@ -22,7 +22,8 @@
         "label": "自动清理杂项",
         "icon": "TrashOutline",
         "match": {
-          "is_dir": true
+          "is_dir": true,
+          "multi": true
         }
       }
     ]

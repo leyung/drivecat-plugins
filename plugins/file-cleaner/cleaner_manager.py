@@ -160,6 +160,7 @@ class CleanerManager:
         scan_pause_ms: int = 150,
         max_items: int = 20000,
         stop_event: Optional[asyncio.Event] = None,
+        logger_obj: Optional[Any] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         递归遍历目标目录并流式输出进度，最后输出完整扫描结果。
@@ -168,6 +169,7 @@ class CleanerManager:
           {"type": "scanning", "scanned_dirs": N, "scanned_files": M, "matched_files": K, "matched_bytes": B, "current_path": "..."}
           {"type": "result", "summary": {...}, "matched_files": [...], ...}
         """
+        log = logger_obj or logger
         started = time.monotonic()
         concurrency = max(1, min(20, int(scan_concurrency)))
         pause_sec = max(0, int(scan_pause_ms)) / 1000.0
@@ -250,7 +252,7 @@ class CleanerManager:
                         try:
                             entries = await drive.list_files(dir_id)
                         except Exception as exc:
-                            logger.warning(f"[Cleaner] list_files failed for {dir_path} ({dir_id}): {exc}")
+                            log.warning(f"[Cleaner] list_files failed for {dir_path} ({dir_id}): {exc}")
                             node["errored"] = True
                             scan_errors.append({
                                 "dir_id": dir_id,
@@ -446,6 +448,10 @@ class CleanerManager:
             elapsed_ms=int((time.monotonic() - started) * 1000),
         )
         yield {"type": "result", **result.to_payload()}
+        log.info(
+            f"[Cleaner] Scan done: {scanned_dirs} dirs, {scanned_files} files, "
+            f"{len(matched_files)} matched ({matched_bytes} bytes), {len(empty_dirs)} empty dirs"
+        )
 
     @staticmethod
     async def scan(
@@ -456,6 +462,7 @@ class CleanerManager:
         scan_pause_ms: int = 150,
         max_items: int = 20000,
         stop_event: Optional[asyncio.Event] = None,
+        logger_obj: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """非流式扫描封装，直接返回最终结果载荷。"""
         final_payload: Dict[str, Any] = ScanResult().to_payload()
@@ -467,6 +474,7 @@ class CleanerManager:
             scan_pause_ms=scan_pause_ms,
             max_items=max_items,
             stop_event=stop_event,
+            logger_obj=logger_obj,
         ):
             if ev.get("type") == "result":
                 final_payload = {k: v for k, v in ev.items() if k != "type"}
@@ -481,6 +489,7 @@ class CleanerManager:
         concurrency: int = 3,
         pause_ms: int = 500,
         stop_event: Optional[asyncio.Event] = None,
+        logger_obj: Optional[Any] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         流式并发执行文件删除，并在全部校验通过后自底向上清理空子目录。
@@ -490,6 +499,7 @@ class CleanerManager:
           {"type": "progress", "kind": "file"|"dir", "index": i, "file_id": "...", "name": "...", "path": "...", "size": S, "status": "success|failed|skipped", "error": "..."}
           {"type": "done", "total": N, "success": S, "failed": F, "skipped": K, "deleted_files": DF, "deleted_dirs": DD, "freed_bytes": B, "elapsed_ms": E, "rate": R}
         """
+        log = logger_obj or logger
         worker_n = max(1, min(20, int(concurrency)))
         pause_sec = max(0, int(pause_ms)) / 1000.0
 
@@ -581,7 +591,7 @@ class CleanerManager:
                     ok = await drive.delete(fid)
                 except Exception as exc:
                     failed += 1
-                    logger.warning(f"[Cleaner] Failed to delete file {path} ({fid}): {exc}")
+                    log.warning(f"[Cleaner] Failed to delete file {path} ({fid}): {exc}")
                     return {
                         "type": "progress",
                         "kind": "file",
@@ -596,7 +606,7 @@ class CleanerManager:
 
                 if not ok:
                     failed += 1
-                    logger.warning(f"[Cleaner] Delete {path} ({fid}): drive returned falsy")
+                    log.warning(f"[Cleaner] Delete {path} ({fid}): drive returned falsy")
                     return {
                         "type": "progress",
                         "kind": "file",
@@ -705,7 +715,7 @@ class CleanerManager:
             except Exception as exc:
                 failed += 1
                 blocked_dir_ids.add(did)
-                logger.warning(f"[Cleaner] Failed to delete empty dir {dpath} ({did}): {exc}")
+                log.warning(f"[Cleaner] Failed to delete empty dir {dpath} ({did}): {exc}")
                 yield {
                     "type": "progress",
                     "kind": "dir",
@@ -721,7 +731,7 @@ class CleanerManager:
                 if not ok:
                     failed += 1
                     blocked_dir_ids.add(did)
-                    logger.warning(f"[Cleaner] Delete dir {dpath} ({did}): drive returned falsy")
+                    log.warning(f"[Cleaner] Delete dir {dpath} ({did}): drive returned falsy")
                     yield {
                         "type": "progress",
                         "kind": "dir",
@@ -765,7 +775,7 @@ class CleanerManager:
             "rate": rate,
         }
 
-        logger.info(
+        log.info(
             f"[Cleaner] Done: {deleted_files} files, {deleted_dirs} dirs deleted, "
             f"{failed} failed, {skipped} skipped, freed {freed_bytes} bytes in {elapsed:.1f}s"
         )

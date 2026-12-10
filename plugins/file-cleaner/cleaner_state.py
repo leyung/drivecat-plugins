@@ -53,14 +53,14 @@ def _atomic_write_json(path: Path, data: Any) -> None:
                 pass
 
 
-def _read_json(path: Path, default: Any) -> Any:
+def _read_json(path: Path, default: Any, log_obj: Optional[Any] = None) -> Any:
     """读取 JSON 文件；不存在或损坏时安全回退默认值。"""
     if not path.exists():
         return default
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        logger.warning(f"[Cleaner] Failed to read {path.name}, fallback to default: {exc}")
+        (log_obj or logger).warning(f"[Cleaner] Failed to read {path.name}, fallback to default: {exc}")
         return default
 
 
@@ -85,10 +85,11 @@ def _normalize_targets(targets: Any) -> List[Dict[str, str]]:
 class CleanerState:
     """线程安全的插件状态存储器。"""
 
-    def __init__(self, directory: Any):
+    def __init__(self, directory: Any, logger_obj: Optional[Any] = None):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._logger = logger_obj or logger
         self._templates_path = self.directory / "templates.json"
         self._tasks_path = self.directory / "tasks.json"
         self._history_path = self.directory / "history.json"
@@ -97,7 +98,7 @@ class CleanerState:
 
     def list_templates(self) -> List[Dict[str, Any]]:
         with self._lock:
-            data = _read_json(self._templates_path, [])
+            data = _read_json(self._templates_path, [], self._logger)
             return data if isinstance(data, list) else []
 
     def save_template(self, name: str, rules: Dict[str, Any]) -> Dict[str, Any]:
@@ -125,7 +126,7 @@ class CleanerState:
 
     def list_tasks(self) -> List[Dict[str, Any]]:
         with self._lock:
-            data = _read_json(self._tasks_path, [])
+            data = _read_json(self._tasks_path, [], self._logger)
             return data if isinstance(data, list) else []
 
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
@@ -253,7 +254,7 @@ class CleanerState:
         safe_limit = max(1, min(200, int(limit)))
         safe_offset = max(0, int(offset))
         with self._lock:
-            data = _read_json(self._history_path, [])
+            data = _read_json(self._history_path, [], self._logger)
             if not isinstance(data, list):
                 data = []
             total = len(data)
@@ -272,7 +273,7 @@ class CleanerState:
             item["errors"] = errors[:MAX_HISTORY_ERRORS]
 
         with self._lock:
-            history = _read_json(self._history_path, [])
+            history = _read_json(self._history_path, [], self._logger)
             if not isinstance(history, list):
                 history = []
             history.insert(0, item)

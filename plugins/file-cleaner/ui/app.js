@@ -8,15 +8,6 @@
 ;(function () {
   'use strict'
 
-  var API_BASE = window.location.origin
-  var _token = ''
-
-  window.addEventListener('message', function (e) {
-    if (e.data && e.data.protocol === 'drivecat.plugin.v1' && e.data.type === 'host.init') {
-      _token = (e.data.payload && e.data.payload.token) || ''
-    }
-  })
-
   var VIDEO_EXTS = [
     'mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'webm', 'm4v',
     'ts', 'm2ts', 'mts', 'rmvb', 'rm', 'mpg', 'mpeg', 'vob', '3gp', 'iso',
@@ -138,8 +129,19 @@
     renderPresets()
     applyRulesToForm(state.rules)
 
+    var selectedList = Array.isArray(ctx.selected_files) ? ctx.selected_files : []
+    var selectedDirs = selectedList.filter(function (f) { return f && f.is_dir })
     var selected = ctx.selected_file
-    if (selected && selected.is_dir) {
+
+    if (selectedDirs.length > 0) {
+      state.mode = 'contextmenu'
+      state.parentId = selectedDirs[0].id
+      state.contextTargetDirs = selectedDirs.map(function (d) {
+        return { id: d.id, name: d.name || d.id, path: '/' + (d.name || d.id) }
+      })
+      loadDrives(true)
+      goStep(2)
+    } else if (selected && selected.is_dir) {
       state.mode = 'contextmenu'
       state.parentId = selected.id
       state.contextTargetDirs = [
@@ -147,7 +149,7 @@
       ]
       loadDrives(true)
       goStep(2)
-    } else if (selected) {
+    } else if (selected || selectedList.length > 0) {
       state.mode = 'contextmenu'
       state.contextTargetDirs = [
         {
@@ -697,14 +699,16 @@
   // ══════════════════════════════════
 
   function readSseStream(path, body, handlers, signal) {
-    var pluginId = (DriveCat.getContext() || {}).plugin_id || ''
-    var url = API_BASE + '/api/plugins/' + pluginId + path
-    return fetch(url, {
+    // 统一走 DriveCat.fetch：令牌过期时自动向宿主续期并重试
+    return DriveCat.fetch(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + _token },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: signal,
     }).then(function (response) {
+      if (response.status === 401) {
+        throw new Error('登录已失效，请关闭后重新打开本插件页面')
+      }
       if (!response.ok) {
         return response.text().then(function (text) {
           throw new Error('HTTP ' + response.status + ': ' + (text || response.statusText))

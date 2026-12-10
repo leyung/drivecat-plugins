@@ -184,6 +184,9 @@ function openCleanerPlugin(opts = {}) {
       resize() {},
       toast(msg, type) { toasts.push({ msg, type }) },
       getContext() { return { plugin_id: 'test-cleaner' } },
+      fetch(path, init) {
+        return sandbox.fetch('http://localhost/api/plugins/test-cleaner' + path, init)
+      },
       api(method, path, body) {
         apiCalls.push({ method, path, body })
         if (method === 'GET' && path === '/cleaner/drives') {
@@ -232,6 +235,9 @@ function openCleanerPlugin(opts = {}) {
     fetch(url, init) {
       const parsedBody = JSON.parse(init.body)
       apiCalls.push({ method: 'SSE', path: url, headers: init.headers, body: parsedBody })
+      if (opts.force401) {
+        return Promise.resolve({ ok: false, status: 401, text: () => Promise.resolve('{"detail":"expired"}') })
+      }
       if (url.endsWith('/cleaner/scan-stream')) {
         return Promise.resolve(makeSseResponse(opts.scanEvents || [
           { type: 'scanning', scanned_dirs: 1, scanned_files: 3, matched_files: 2, matched_bytes: 3072, current_path: '/动漫' },
@@ -341,19 +347,54 @@ test('SSE scan preview, uncheck file, double-confirm modal, and partial failure 
   assert.equal(ui.getEl('modal-overlay').style.display, 'flex')
   assert.equal(ui.getFocusedId(), 'modal-content')
 
-  // 确认执行清理 -> 验证携带 Bearer token 调 SSE /cleaner/execute
+  // 确认执行清理 -> 验证经 DriveCat.fetch 调 SSE /cleaner/execute
   ui.App.confirmModal()
   await ui.flush()
 
   const execCall = ui.apiCalls.find(c => c.method === 'SSE' && c.path.endsWith('/cleaner/execute'))
   assert.ok(execCall)
-  assert.equal(execCall.headers.Authorization, 'Bearer jwt-123')
   assert.equal(execCall.body.items.length, 1)
   assert.equal(execCall.body.items[0].id, 'f_nfo')
 
   // 失败 1 项时按钮变成重试模式
   assert.match(ui.getEl('btn-execute').textContent, /重试失败文件 \(1\)/)
   assert.equal(ui.getEl('btn-execute').disabled, false)
+})
+
+test('contextmenu multi-dir selection passes all selected directories to Step 2', async () => {
+  const ui = openCleanerPlugin()
+  ui.init({
+    plugin_id: 'test-cleaner',
+    drive_id: 1,
+    parent_id: '0',
+    selected_file: { id: 'd1', name: '动漫', is_dir: true },
+    selected_files: [
+      { id: 'd1', name: '动漫', is_dir: true },
+      { id: 'd2', name: '电影', is_dir: true },
+      { id: 'f1', name: 'ignored.txt', is_dir: false },
+    ],
+  })
+  await ui.flush()
+
+  assert.equal(ui.getEl('step-2').classList.contains('active'), true)
+  const scope = ui.getEl('step2-scope').textContent
+  assert.ok(scope.includes('/动漫'))
+  assert.ok(scope.includes('/电影'))
+})
+
+test('SSE 401 surfaces re-login guidance toast', async () => {
+  const ui = openCleanerPlugin({ force401: true })
+  ui.init({
+    plugin_id: 'test-cleaner',
+    drive_id: 1,
+    parent_id: '0',
+    selected_file: { id: 'd1', name: '动漫', is_dir: true },
+  })
+  await ui.flush()
+
+  ui.App.goStep(3)
+  await ui.flush()
+  assert.ok(ui.toasts.some(t => t.type === 'error' && t.msg.includes('登录已失效')))
 })
 
 test('template save, overwrite confirmation, and scheduled task save', async () => {

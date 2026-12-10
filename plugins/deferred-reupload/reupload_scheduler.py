@@ -106,6 +106,10 @@ class ReuploadScheduler:
     async def _run_scheduled_wrapper(self, schedule_id: str) -> None:
         try:
             await self._run_body(schedule_id, trigger="scheduled", dry_run_override=None)
+        except Exception as exc:
+            self._logger.warning(
+                f"[DeferredReupload] 定时规则({schedule_id})执行异常({type(exc).__name__}): {exc}"
+            )
         finally:
             async with self._lock:
                 self._running_ids.discard(schedule_id)
@@ -263,6 +267,11 @@ class ReuploadScheduler:
                 summary,
                 ran_at,
             )
+            log_fn = self._logger.warning if status != "dry_run" else self._logger.info
+            log_fn(
+                f"[DeferredReupload] 定时规则「{sched.get('name', '')}」试跑完成({status}): "
+                f"就绪 {ps['ready'] + ps['warning']} / 未就绪 {ps['unready']}"
+            )
             return {"schedule": updated, "history": history}
 
         # 真实执行（execute_stream 内部已持久化写入 history.json）
@@ -311,6 +320,11 @@ class ReuploadScheduler:
         )
         latest_hist = await asyncio.to_thread(self._state.list_history, 1, 0)
         history = (latest_hist.get("items") or [None])[0]
+        log_fn = self._logger.warning if failed > 0 else self._logger.info
+        log_fn(
+            f"[DeferredReupload] 定时规则「{sched.get('name', '')}」执行完成({status}): "
+            f"成功 {success} / 失败 {failed} / 跳过 {summary['skipped']}"
+        )
         return {"schedule": updated, "history": history}
 
     async def close(self) -> None:

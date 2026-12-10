@@ -8,15 +8,6 @@
 ;(function () {
   'use strict'
 
-  var API_BASE = window.location.origin
-  var _token = ''
-
-  window.addEventListener('message', function (e) {
-    if (e.data && e.data.protocol === 'drivecat.plugin.v1' && e.data.type === 'host.init') {
-      _token = (e.data.payload && e.data.payload.token) || ''
-    }
-  })
-
   var state = {
     isWidget: false,
     activeTab: 'tasks',
@@ -511,9 +502,6 @@
     }
     resizePanel()
 
-    var ctx = DriveCat.getContext ? DriveCat.getContext() : {}
-    var pluginId = ctx.plugin_id || ''
-    var url = API_BASE + '/api/plugins/' + pluginId + '/reupload/execute'
     var controller = typeof AbortController !== 'undefined' ? new AbortController() : null
     state.execAbort = controller
 
@@ -529,15 +517,16 @@
     var finishedCount = 0
     var totalCount = refs.length
 
-    fetch(url, {
+    // 统一走 DriveCat.fetch：令牌过期时自动向宿主续期并重试
+    DriveCat.fetch('/reupload/execute', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + _token,
       },
       body: JSON.stringify(body),
       signal: controller ? controller.signal : undefined,
     }).then(function (resp) {
+      if (resp.status === 401) throw new Error('登录已失效，请关闭后重新打开本插件页面')
       if (!resp.ok) throw new Error('HTTP ' + resp.status)
       return readSseStream(resp, function (ev) {
         if (ev.type === 'start') {

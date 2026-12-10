@@ -54,14 +54,14 @@ def _atomic_write_json(path: Path, data: Any) -> None:
                 pass
 
 
-def _read_json(path: Path, default: Any) -> Any:
+def _read_json(path: Path, default: Any, log_obj: Optional[Any] = None) -> Any:
     """读取 JSON 文件；不存在或损坏时安全回退默认值。"""
     if not path.exists():
         return default
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        logger.warning(f"[DeferredReupload] Failed to read {path.name}, fallback to default: {exc}")
+        (log_obj or logger).warning(f"[DeferredReupload] Failed to read {path.name}, fallback to default: {exc}")
         return default
 
 
@@ -99,10 +99,11 @@ def _normalize_drive_ids(values: Any) -> List[int]:
 class ReuploadState:
     """线程安全的插件持久化状态管理器。"""
 
-    def __init__(self, directory: Any):
+    def __init__(self, directory: Any, logger_obj: Optional[Any] = None):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._logger = logger_obj or logger
         self._schedules_path = self.directory / "schedules.json"
         self._history_path = self.directory / "history.json"
         self._inflight_path = self.directory / "inflight.json"
@@ -111,7 +112,7 @@ class ReuploadState:
 
     def list_schedules(self) -> List[Dict[str, Any]]:
         with self._lock:
-            data = _read_json(self._schedules_path, [])
+            data = _read_json(self._schedules_path, [], self._logger)
             return data if isinstance(data, list) else []
 
     def get_schedule(self, schedule_id: str) -> Optional[Dict[str, Any]]:
@@ -242,7 +243,7 @@ class ReuploadState:
         safe_limit = max(1, min(200, int(limit)))
         safe_offset = max(0, int(offset))
         with self._lock:
-            data = _read_json(self._history_path, [])
+            data = _read_json(self._history_path, [], self._logger)
             if not isinstance(data, list):
                 data = []
             return {"items": data[safe_offset:safe_offset + safe_limit], "total": len(data)}
@@ -259,7 +260,7 @@ class ReuploadState:
             item["errors"] = errors[:MAX_HISTORY_ERRORS]
 
         with self._lock:
-            history = _read_json(self._history_path, [])
+            history = _read_json(self._history_path, [], self._logger)
             if not isinstance(history, list):
                 history = []
             history.insert(0, item)
@@ -276,7 +277,7 @@ class ReuploadState:
 
     def list_inflight(self) -> List[Dict[str, Any]]:
         with self._lock:
-            data = _read_json(self._inflight_path, [])
+            data = _read_json(self._inflight_path, [], self._logger)
             return data if isinstance(data, list) else []
 
     def record_inflight(self, kind: str, task_id: int, original_status: str) -> None:

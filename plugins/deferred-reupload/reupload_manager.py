@@ -995,6 +995,12 @@ class ReuploadManager:
                     schedule_name=schedule_name,
                 ),
             )
+            log_fn = self._logger.warning if failed_count > 0 else self._logger.info
+            log_fn(
+                f"[DeferredReupload] 批次完成(mode={mode}, trigger={trigger}): "
+                f"成功 {success_count} / 失败 {failed_count} / 跳过 {skipped_count}, "
+                f"已传 {uploaded_bytes} bytes"
+            )
 
 
 def _dedupe_refs(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

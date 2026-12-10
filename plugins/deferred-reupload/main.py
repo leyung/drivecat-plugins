@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -51,6 +51,23 @@ async def scheduled_tick() -> None:
     scheduler = _active_scheduler
     if scheduler is not None:
         await scheduler.tick()
+
+
+def _auth_dependencies():
+    """插件接口的登录校验（插件页面里 SDK 自动带上只能访问本插件的 token）。
+
+    新版宿主在 register_router 时已统一加上同样的校验，这里再挂一次，保证旧版宿主上也不会
+    免登录可访问（同一请求里 FastAPI 只执行一次）。DevRT / 单元测试注入的桩宿主没有鉴权层，
+    此时不加；真实宿主里导入失败则直接报错，绝不悄悄放开。
+    """
+    try:
+        from app.auth.deps import get_current_user
+    except ImportError:
+        base = sys.modules.get("app.plugin.base")
+        if base is not None and getattr(base, "__name__", "") != "app.plugin.base":
+            return []
+        raise
+    return [Depends(get_current_user)]
 
 
 # ── API 请求模型 ──
@@ -150,7 +167,7 @@ class DeferredReuploadPlugin(PluginInterface):
         self._context = context
 
         fs = context.get_fs()
-        state = await asyncio.to_thread(ReuploadState, fs.root)
+        state = await asyncio.to_thread(ReuploadState, fs.root, logger_obj=context.logger)
         repo = ReuploadRepository(
             db_getter=context.get_db,
             drives_lister=context.list_drives,
@@ -184,7 +201,7 @@ class DeferredReuploadPlugin(PluginInterface):
         except Exception as exc:
             context.logger.warning(f"[DeferredReupload] 启动恢复维护异常（已跳过）: {exc}")
 
-        router = APIRouter()
+        router = APIRouter(dependencies=_auth_dependencies())
 
         @router.get("/summary")
         async def get_summary():

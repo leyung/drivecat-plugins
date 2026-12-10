@@ -200,6 +200,9 @@ function openReuploadPlugin(opts = {}) {
       resize() { resizeCount++ },
       toast(msg, type) { toasts.push({ msg, type }) },
       getContext() { return { plugin_id: 'test-reupload' } },
+      fetch(path, init) {
+        return sandbox.fetch('http://localhost/api/plugins/test-reupload' + path, init)
+      },
       api(method, path, body) {
         apiCalls.push({ method, path, body })
         if (method === 'GET' && path === '/reupload/summary') {
@@ -244,6 +247,9 @@ function openReuploadPlugin(opts = {}) {
     fetch(url, init) {
       const parsedBody = JSON.parse(init.body)
       apiCalls.push({ method: 'SSE', path: url, headers: init.headers, body: parsedBody })
+      if (opts.force401) {
+        return Promise.resolve({ ok: false, status: 401 })
+      }
       if (url.endsWith('/reupload/execute')) {
         return Promise.resolve(makeSseResponse(opts.execEvents || [
           { type: 'start', run_id: 'r1', mode: parsedBody.mode, total: 2, total_bytes: 6144 },
@@ -314,15 +320,25 @@ test('standalone preflight, select ready, confirm modal post_action warning, and
   assert.equal(ui.getFocusedId(), 'confirm-modal-content')
   assert.ok(ui.getEl('confirm-modal-body').innerHTML.includes('delete'))
 
-  // 确认执行 -> 携带 Bearer token 调 SSE /reupload/execute
+  // 确认执行 -> 经 DriveCat.fetch 调 SSE /reupload/execute
   ui.App.confirmExecute()
   await ui.flush()
   const execCall = ui.apiCalls.find(c => c.method === 'SSE' && c.path.endsWith('/reupload/execute'))
   assert.ok(execCall)
-  assert.equal(execCall.headers.Authorization, 'Bearer jwt-reupload')
   assert.equal(execCall.body.items.length, 1)
   assert.equal(execCall.body.mode, 'direct')
   assert.match(ui.getEl('btn-retry-failed').textContent, /重试失败项 \(1\)/)
+})
+
+test('SSE 401 shows re-login error toast', async () => {
+  const ui = openReuploadPlugin({ force401: true })
+  ui.init({ plugin_id: 'test-reupload' })
+  await ui.flush()
+
+  ui.App.openExecuteConfirm()
+  ui.App.confirmExecute()
+  await ui.flush()
+  assert.ok(ui.toasts.some(t => t.type === 'error' && t.msg.includes('登录已失效')))
 })
 
 test('schedules creation and history tab loading', async () => {

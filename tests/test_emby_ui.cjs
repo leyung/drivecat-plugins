@@ -169,6 +169,9 @@ function openEmbyPlugin(opts = {}) {
     DriveCat: {
       onInit(cb) { initCb = cb },
       getContext() { return { plugin_id: 'emby-refresh' } },
+      fetch(path, init) {
+        return sandbox.fetch('http://localhost/api/plugins/emby-refresh' + path, init)
+      },
       toast(msg, type) { toasts.push({ msg, type }) },
       resize() {},
     },
@@ -178,6 +181,13 @@ function openEmbyPlugin(opts = {}) {
       const method = (init && init.method) || 'GET'
       const body = init && init.body ? JSON.parse(init.body) : undefined
       apiCalls.push({ method, path, query: parsed.search, body })
+      if (opts.force401 && path !== '/emby-refresh/config') {
+        return Promise.resolve({
+          ok: false,
+          status: 401,
+          text() { return Promise.resolve('{"detail":"expired"}') },
+        })
+      }
 
       let respData = {}
       if (path === '/emby-refresh/config' && method === 'GET') {
@@ -371,4 +381,13 @@ test('style.css preserves light defaults, dark theme contrast, select option and
   assert.ok(css.includes('select option'), 'select option theme colors missing')
   assert.ok(css.includes(':-webkit-autofill'), 'autofill override missing')
   assert.ok(css.includes('-webkit-text-fill-color: var(--dc-text-primary)'), 'autofill text color override missing')
+})
+
+test('401 response reports expired login hint', async () => {
+  const { App, getEl } = openEmbyPlugin({ force401: true })
+  await tick()
+
+  App.testConnection()
+  await tick()
+  assert.ok(getEl('conn-feedback').textContent.includes('登录已失效'))
 })

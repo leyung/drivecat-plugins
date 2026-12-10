@@ -41,3 +41,8 @@
 ### 4. 等待传输列表空闲开关
 - **关闭（默认）**：每个目录在 `quiet_seconds`（默认 15 秒）内无新文件完成即立刻刷新 Emby。
 - **开启**：只要宿主传输列表中仍有 `pending`/`running`/`downloading`/`uploading` 活跃任务（不包含 `quota_pending` 配额暂缓与 `deferred` 顺延任务），就会推迟刷新直到队列清空并额外等待 `post_idle_delay_seconds`（默认 5 秒）。
+
+### 5. 鉴权、令牌续期与插件日志
+- **路由鉴权**：所有接口均挂载登录校验（同时兼容新旧版 DriveCat 宿主）。
+- **令牌自动续期**：前端所有请求统一经 `DriveCat.fetch` 发出，页面打开超过 30 分钟可自动向宿主续期令牌，无需重新打开页面。
+- **插件日志**：沙箱钩子事件交接失败经 `ctx.logger` 上报错误类型，派发成功/失败与异常经 `context.logger` 输出（已脱敏，不含 API Key），可在 DriveCat「插件管理 → 日志」查看。

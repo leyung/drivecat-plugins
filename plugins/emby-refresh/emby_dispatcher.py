@@ -10,6 +10,7 @@ Emby 媒体库自动刷新插件 — 事件归一化、传输空闲监控与派�
 """
 
 import asyncio
+import contextlib
 from pathlib import PurePosixPath
 import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
@@ -367,6 +368,14 @@ class EmbyDispatcher:
     def get_idle_status(self) -> Dict[str, Any]:
         return dict(self._last_idle_status)
 
+    def _log(self, level: str, msg: str) -> None:
+        if self._logger is None:
+            return
+        with contextlib.suppress(Exception):
+            fn = getattr(self._logger, level, None)
+            if fn is not None:
+                fn(msg)
+
     def _drive_maps(self) -> Tuple[Dict[int, str], Dict[str, int]]:
         drives = self.monitor.list_drives()
         by_id: Dict[int, str] = {}
@@ -666,6 +675,22 @@ class EmbyDispatcher:
             float(self._clock()),
             actual_mode,
         )
+        target_desc = (
+            claimed.get("emby_path")
+            or claimed.get("library_name")
+            or claimed.get("library_id")
+            or claimed.get("cloud_path", "")
+        )
+        if result.ok:
+            self._log(
+                "info",
+                f"[EmbyRefresh] 刷新完成({actual_mode}): {target_desc} -> HTTP {result.http_status or 200}",
+            )
+        else:
+            self._log(
+                "warning",
+                f"[EmbyRefresh] 刷新未成功({actual_mode}, status={result.http_status or 0}): {result.error}",
+            )
         return result, actual_mode
 
     async def run(self) -> None:
@@ -676,14 +701,16 @@ class EmbyDispatcher:
                 return
             try:
                 await asyncio.to_thread(self.prepare)
-            except Exception:
+            except Exception as exc:
+                self._log("warning", f"[EmbyRefresh] prepare 异常({type(exc).__name__})")
                 await asyncio.to_thread(
                     self.state.diagnostic,
                     "处理传输事件失败，请检查配置或数据库状态",
                 )
             try:
                 await self.deliver()
-            except Exception:
+            except Exception as exc:
+                self._log("warning", f"[EmbyRefresh] deliver 异常({type(exc).__name__})")
                 await asyncio.to_thread(
                     self.state.diagnostic,
                     "Emby 刷新派发异常，已保存任务将在租约过期后恢复",

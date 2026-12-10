@@ -21,14 +21,16 @@ API 端点（挂载于 /api/plugins/{plugin_id}/emby-refresh）：
 """
 
 import asyncio
+import contextlib
 import functools
 import json
+import logging
 import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 _plugin_dir = Path(__file__).resolve().parent
 _plugin_dir_str = str(_plugin_dir)
@@ -63,6 +65,11 @@ HOOKS = ("after_upload", "after_transfer", "after_folder_transfer", "after_sync"
 _active_dispatcher: Optional[EmbyDispatcher] = None
 
 
+def hook_log(ctx: Any) -> Any:
+    """沙箱钩子日志：新版宿主提供 ctx.logger，旧版及本地 DevRT 回退标准库 logging。"""
+    return getattr(ctx, "logger", None) or logging.getLogger(__name__)
+
+
 def capture_hook_event(directory: str, hook_name: str, ctx: Any) -> None:
     """沙箱子进程同步可 pickle 钩子入口：异常全部隔离，绝不阻断宿主传输主流程。"""
     try:
@@ -71,8 +78,29 @@ def capture_hook_event(directory: str, hook_name: str, ctx: Any) -> None:
         from emby_state import EmbyState as _State
 
         _State(directory).capture_hook(hook_name, ctx.data if ctx else {})
-    except Exception:
-        pass
+    except Exception as exc:
+        # 只记钩子名和异常类型，避免原始异常中夹带敏感路径或库记录内容
+        with contextlib.suppress(Exception):
+            hook_log(ctx).warning(
+                f"[EmbyRefresh] 事件交接失败（{hook_name}: {type(exc).__name__}），本次传输事件不会触发刷新"
+            )
+
+
+def _auth_dependencies():
+    """插件接口的登录校验（插件页面里 SDK 自动带上只能访问本插件的 token）。
+
+    新版宿主在 register_router 时已统一加上同样的校验，这里再挂一次，保证旧版宿主上也不会
+    免登录可访问（同一请求里 FastAPI 只执行一次）。DevRT / 单元测试注入的桩宿主没有鉴权层，
+    此时不加；真实宿主里导入失败则直接报错，绝不悄悄放开。
+    """
+    try:
+        from app.auth.deps import get_current_user
+    except ImportError:
+        base = sys.modules.get("app.plugin.base")
+        if base is not None and getattr(base, "__name__", "") != "app.plugin.base":
+            return []
+        raise
+    return [Depends(get_current_user)]
 
 
 async def scheduled_poll() -> None:
@@ -192,7 +220,7 @@ class EmbyRefreshPlugin(PluginInterface):
                 plugin_id=context.plugin_id,
             )
 
-        router = APIRouter()
+        router = APIRouter(dependencies=_auth_dependencies())
 
         @router.get("/config")
         async def get_config():

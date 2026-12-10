@@ -4,15 +4,6 @@
 ;(function () {
   'use strict'
 
-  var API_BASE = window.location.origin
-  var _token = ''
-
-  window.addEventListener('message', function (e) {
-    if (e.data && e.data.protocol === 'drivecat.plugin.v1' && e.data.type === 'host.init') {
-      _token = (e.data.payload && e.data.payload.token) || ''
-    }
-  })
-
   var DEFAULT_EXTENSIONS = [
     'mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'webm', 'm4v',
     'ts', 'm2ts', 'mts', 'rmvb', 'rm', 'mpg', 'mpeg', 'vob',
@@ -114,21 +105,19 @@
     el.className = 'inline-feedback' + (msg ? (isError ? ' err' : ' ok') : '')
   }
 
-  function pluginId() {
-    var ctx = (typeof DriveCat !== 'undefined' && DriveCat.getContext) ? DriveCat.getContext() : {}
-    return (ctx && ctx.plugin_id) || ''
-  }
-
   function apiFetch(method, path, body) {
-    return fetch(API_BASE + '/api/plugins/' + pluginId() + path, {
+    // 统一走 DriveCat.fetch：令牌过期时自动向宿主续期并重试
+    return DriveCat.fetch(path, {
       method: method,
       headers: {
         'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + _token,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     }).then(function (resp) {
       return resp.text().then(function (text) {
+        if (resp.status === 401) {
+          throw new Error('登录已失效，请关闭后重新打开本插件页面')
+        }
         var parsed = null
         try {
           parsed = text ? JSON.parse(text) : {}

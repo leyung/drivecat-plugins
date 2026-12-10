@@ -95,6 +95,15 @@ def _get_tags_for_plugin(plugin_name: str) -> List[Tuple[str, str]]:
         return []
 
 
+def _git_show(spec: str) -> Optional[bytes]:
+    """读取 git 对象内容，如 'rename/v1.0.0:plugins/rename/manifest.json'；不存在时返回 None。"""
+    try:
+        result = subprocess.run(["git", "show", spec], capture_output=True, cwd=ROOT)
+    except FileNotFoundError:
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
 def _get_latest_version(plugin_name: str) -> str:
     """获取插件的最新版本号。没有 tag 时返回 '0.0.0'。"""
     tags = _get_tags_for_plugin(plugin_name)
@@ -298,24 +307,30 @@ def build():
                 print(f"  [no-sig] {plugin_id} v{v}")
 
         latest_version = all_versions[0]
+        latest_tag = f"{plugin_id}/v{latest_version}"
+        # 市场显示的名称 / 描述 / 权限 / 图标取自本插件的最新 tag，而不是当前检出的提交：
+        # 触发构建的是别的插件的 tag 时，检出的提交上本插件可能有还没打 tag 的改动，
+        # 不能提前出现在市场里（与 zip 包内容对不上）
+        tagged_manifest = _git_show(f"{latest_tag}:plugins/{plugin_id}/manifest.json")
+        if tagged_manifest is not None:
+            manifest = json.loads(tagged_manifest)
         sig_url = (
             f"packages/{plugin_id}/{latest_version}/plugin.sig"
             if latest_version in signed_versions
             else ""
         )
 
-        # 图标（取工作树最新文件，不区分版本）
+        # 图标文件（取最新 tag 里的，所有版本共用一个）；不是文件名的（如 "CloudUploadOutline"）是图标名，不处理
         icon_url = ""
         icon_field = manifest.get("icon", "")
         if icon_field:
-            icon_src = plugin_dir / icon_field
-            if icon_src.exists():
+            icon_bytes = _git_show(f"{latest_tag}:plugins/{plugin_id}/{icon_field}")
+            if icon_bytes is not None:
                 icon_dest_dir = DIST_DIR / "packages" / plugin_id
                 icon_dest_dir.mkdir(parents=True, exist_ok=True)
-                icon_dest = icon_dest_dir / icon_src.name
-                import shutil
-                shutil.copy2(icon_src, icon_dest)
-                icon_url = f"packages/{plugin_id}/{icon_src.name}"
+                icon_name = Path(icon_field).name
+                (icon_dest_dir / icon_name).write_bytes(icon_bytes)
+                icon_url = f"packages/{plugin_id}/{icon_name}"
                 print(f"  [icon]   {plugin_id} → {icon_url}")
 
         # changelog: manifest 手写优先，否则从 tag 间 git log 自动生成

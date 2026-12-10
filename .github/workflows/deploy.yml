@@ -2,6 +2,9 @@ name: Deploy to GitHub Pages
 
 on:
   push:
+    # 一次 git push 带了 3 个以上 tag 时，GitHub 不会为这些 tag 产生 push 事件，本 workflow 不会运行。
+    # 发版时每次最多推 3 个 tag（多了就分批推），漏了可以在 Actions 页手动运行（workflow_dispatch）。
+    # 不要加 branches: [main]，之前踩过坑。
     tags: ['*/v*']
   workflow_dispatch:
 

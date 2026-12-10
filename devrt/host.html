@@ -888,6 +888,17 @@
         case 'plugin.close':
           addLog('close', 'Plugin requested close')
           break
+        case 'plugin.token.request':
+          // 真实宿主会重签插件令牌；DevRT 不鉴权，回同一个假令牌即可
+          if (src) {
+            src.contentWindow.postMessage({
+              protocol: 'drivecat.plugin.v1',
+              type: 'host.token',
+              payload: { token: 'devrt-token', expires_in: 1800 }
+            }, '*')
+          }
+          addLog('token', 'plugin.token.request → host.token')
+          break
       }
     })
 

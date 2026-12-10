@@ -39,6 +39,7 @@ class PluginUIHook(BaseModel):
     label: str
     icon: str = ""
     match: Dict[str, Any] = {}
+    entry: str = ""  # 可选，覆盖 PluginUIManifest.entry 实现多入口（与宿主一致）
 
 
 class PluginUIManifest(BaseModel):
@@ -104,6 +105,8 @@ class FileInfo:
         parent_id: str = "0",
         modified_time: Optional[str] = None,
         mime_type: str = "",
+        content_hash: Optional[str] = None,
+        download_id: Optional[str] = None,
     ):
         self.id = id
         self.name = name
@@ -113,6 +116,10 @@ class FileInfo:
         self.modified_time = modified_time
         self.modified_at = modified_time
         self.mime_type = mime_type
+        # 文件内容 SHA1（小写 40 位十六进制），目录 / 无哈希文件为 None
+        self.content_hash = content_hash
+        # 下载专用标识（如 115 pickcode），None 时回退到 id
+        self.download_id = download_id
 
 
 # ── FileProxy（完整实现，从 base.py 复制） ──
@@ -573,8 +580,18 @@ class PluginContext:
         data_dir = Path(self._data_dir) / self.plugin_id
         return FileProxy(data_dir, can_read, can_write)
 
-    def register_router(self, router: Any, prefix: str = "", tags: Optional[List[str]] = None) -> None:
-        """动态注册 API 路由。"""
+    def register_router(
+        self,
+        router: Any,
+        prefix: str = "",
+        tags: Optional[List[str]] = None,
+        *,
+        public: bool = False,
+    ) -> None:
+        """动态注册 API 路由。
+
+        真实宿主默认要求登录（public=True 才免登录）；DevRT 没有鉴权层，不区分 public。
+        """
         safe_prefix = f"/api/plugins/{self.plugin_id}{prefix}"
         final_tags = tags or [self.plugin_id]
         self._app.include_router(router, prefix=safe_prefix, tags=final_tags)
